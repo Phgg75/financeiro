@@ -348,7 +348,8 @@ function vHome(){
     <div class="card">
       <h2>Resumo do mês</h2>
       <div class="chartbox"><canvas id="cDonut"></canvas></div>
-      <div class="legend"><span><i style="background:#22c55e"></i>Entrada ${brl(t.entradas)}</span><span><i style="background:#ef4444"></i>Saída ${brl(t.saidas)}</span><span><i style="background:#15803d"></i>Reserva ${brl(t.reserva)}</span></div>
+      <div class="small mut" style="text-align:center;margin-top:8px">Para onde vai a entrada de <b class="in">${brl(t.entradas)}</b></div>
+      <div class="legend" style="justify-content:center"><span><i style="background:#ef4444"></i>Saída ${brl(t.saidas)}${t.entradas>0?` (${Math.round(t.saidas/t.entradas*100)}%)`:''}</span><span><i style="background:#15803d"></i>Reserva ${brl(t.reserva)}${t.entradas>0?` (${Math.round(t.reserva/t.entradas*100)}%)`:''}</span><span><i style="background:#22c55e"></i>Sobra livre ${brl(Math.max(0,t.sobra))}${t.entradas>0?` (${Math.round(Math.max(0,t.sobra)/t.entradas*100)}%)`:''}</span></div>
     </div>
   </div>
   <div class="grid two">
@@ -388,9 +389,11 @@ function desenharGraficos(){
   const M=S.month, t0=totais(M);
   const d = $('#cDonut');
   if (d){
-    S.charts.d = new Chart(d,{type:'bar',data:{labels:['Entrada','Saída','Reserva'],datasets:[{data:[t0.entradas,t0.saidas,t0.reserva],backgroundColor:['#22c55e','#ef4444','#15803d'],borderRadius:8,maxBarThickness:70}]},
-      options:{maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>brl(c.raw)}}},
-        scales:{y:{beginAtZero:true,ticks:{callback:v=>'R$ '+Number(v).toLocaleString('pt-BR')}},x:{grid:{display:false}}}}});
+    const livre=Math.max(0,t0.entradas-t0.saidas-t0.reserva);
+    const fatias=[['Saída',t0.saidas,'#ef4444'],['Reserva',Math.max(0,t0.reserva),'#15803d'],['Sobra livre',livre,'#22c55e']].filter(f=>f[1]>0);
+    if (!fatias.length){ d.parentElement.innerHTML='<div class="empty">Nada lançado neste mês.</div>'; }
+    else S.charts.d = new Chart(d,{type:'pie',data:{labels:fatias.map(f=>f[0]),datasets:[{data:fatias.map(f=>f[1]),backgroundColor:fatias.map(f=>f[2]),borderColor:'#15151c',borderWidth:2}]},
+      options:{maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>{ const tot=fatias.reduce((s,f)=>s+f[1],0); return `${c.label}: ${brl(c.raw)} (${Math.round(c.raw/tot*100)}%)`; }}}}}});
   }
   const p = $('#cProj');
   if (p){
