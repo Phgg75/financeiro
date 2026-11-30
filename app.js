@@ -1167,5 +1167,13 @@ async function iniciar(){
   if (!data.session) telaLogin();
 }
 history.replaceState({tab:S.tab}, '');
-if ('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
+if ('serviceWorker' in navigator && location.protocol==='https:') {
+  navigator.serviceWorker.register('sw.js', {updateViaCache:'none'}).then(reg=>{
+    reg.update().catch(()=>{});
+    document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible') reg.update().catch(()=>{}); });
+  }).catch(()=>{});
+  // quando sai versão nova, recarrega sozinho (uma vez)
+  let recarregou=false;
+  navigator.serviceWorker.addEventListener('controllerchange', ()=>{ if(recarregou) return; recarregou=true; if(!document.querySelector('.modal') && !Off.fila.length) location.reload(); });
+}
 iniciar();
