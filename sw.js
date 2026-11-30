@@ -1,5 +1,5 @@
 // Cache simples: abre rápido e funciona offline. Sempre tenta a versão mais nova na rede primeiro.
-const C = 'fin-v20';
+const C = 'fin-v21';
 const FILES = ['./','index.html','app.js','config.js','manifest.json','lib/supabase.js','lib/chart.umd.js','lib/xlsx.full.min.js','icons/icon-192.png','icons/apple-touch-icon.png','icons/favicon.svg','favicon.ico'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(FILES.map(f => new Request(f, {cache:'reload'}))))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== C).map(x => caches.delete(x)))).then(() => self.clients.claim())); });
