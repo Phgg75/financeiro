@@ -144,3 +144,8 @@ alter table public.recorrencias add column if not exists dia_semana int check (d
 alter table public.recorrencias add column if not exists cartao_id uuid references public.cartoes(id) on delete set null;
 alter table public.lancamentos add column if not exists cartao_id uuid references public.cartoes(id) on delete set null;
 -- (índices e políticas RLS "dono" iguais às demais tabelas)
+
+-- Forma de pagamento e banco de origem
+alter table public.recorrencias add column if not exists forma text;
+alter table public.recorrencias add column if not exists banco text;
+alter table public.lancamentos add column if not exists banco text;
