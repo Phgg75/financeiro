@@ -332,7 +332,9 @@ function vHome(){
       .map(([n,t,d,ac])=>`<div class="item" data-a="${ac}"><span class="chk" style="font-weight:800">${n}</span><div class="sp"><div class="t">${t}</div><div class="small mut">${d}</div></div><span class="mut">›</span></div>`).join('')}
     </div>`;
   const uso = t.entradas>0 ? Math.min(100, Math.round(t.saidas/t.entradas*100)) : 0;
-  const pend = it.filter(i=>!i.pago), feitos = it.filter(i=>i.pago);
+  const ehSalario = i => i.k==='rec' && i.r.tipo==='receita' && (/sal[aá]rio/i.test(i.r.descricao||'') || i.r.categoria==='Salário' || i.r.regra_dia==='dia_util');
+  const salarioPrimeiro = l => l.filter(ehSalario).concat(l.filter(i=>!ehSalario(i)));
+  const pend = salarioPrimeiro(it.filter(i=>!i.pago)), feitos = salarioPrimeiro(it.filter(i=>i.pago));
   const parcelados = S.rec.filter(r=>r.ativo && r.natureza==='parcelado' && (recFim(r)===null || recFim(r)>=M) && idxOf(r.inicio)<=M+12)
     .map(r=>({r, pi:parcInfo(r, Math.max(M, idxOf(r.inicio)))})).sort((a,b)=>(a.pi.fim??1e9)-(b.pi.fim??1e9));
   return seletorMes() + `
