@@ -481,14 +481,17 @@ function abrirFatura(cid, M=S.month){
   const m = modal(`<div class="row"><h1 class="sp"><span class="dot" style="background:${esc(c.cor)}"></span>Fatura ${esc(c.nome)}</h1><button class="mbtn" data-close>✕</button></div>
     <div class="top" style="margin-top:10px"><button class="mbtn" id="fM">‹</button><div class="mname">${labelIdx(M)}</div><button class="mbtn" id="fP">›</button></div>
     <p class="small mut" style="margin-top:-6px">Fecha ${fmtDia(fechFatura(c,M))} · vence ${fmtDia(vencFatura(c,M))} ${f.pago?'· <b class="in">paga</b>':''}</p>
-    <div class="row"><span class="sp mut">Total das compras</span><b style="font-size:20px">${brl(f.soma)}</b></div>
+    <div class="fatbox"><span class="small mut">Valor da fatura de ${labelIdx(M)}</span><b>${brl(f.pago?f.valor:f.soma)}</b>
+      ${f.pago?`<span class="tag" style="background:#0f2a1a;color:#86efac">paga${f.valor!==f.soma?` · total das parcelas ${brl(f.soma)}`:''}</span>`:'<span class="small mut">soma só das parcelas e compras deste mês</span>'}</div>
     ${f.its.length ? f.its.map(i=>`<div class="item" data-ed="${i.k}:${i.id}"><div class="sp"><div class="t">${esc(i.desc)}</div>
-      <div class="meta"><span>${i.k==='lan'?fmtDia(i.data):''}</span>${i.parc&&i.parc.n&&i.parc.total?`<span class="tag p">${i.parc.n}/${i.parc.total} · faltam ${i.parc.restantes}</span>`:''}${i.k==='rec'&&i.r.natureza==='fixo'?'<span class="tag">recorrente</span>':''}</div></div>
+      <div class="meta">${i.parc&&i.parc.n&&i.parc.total?`<span>parcela ${i.parc.n} de ${i.parc.total}${i.parc.restantes?` · faltam ${i.parc.restantes}`:' · última'}</span>`:i.k==='rec'?'<span>todo mês</span>':`<span>compra em ${fmtDia(i.data)}</span>`}</div></div>
       <div class="v ${i.tipo==='receita'?'in':'out'}">${i.tipo==='receita'?'+':''}${brl(i.valor)}</div><button class="ed" aria-label="Editar">✎</button></div>`).join('')
       : '<div class="empty">Nenhuma compra nesta fatura.</div>'}
-    <label>Valor pago / a pagar (R$)</label><input class="inp" id="fV" inputmode="decimal" value="${String(f.pago?f.valor:f.soma).replace('.',',')}">
-    <p class="small mut">Se pagou um valor diferente do total, ajuste aqui.</p>
-    <div class="row" style="margin-top:10px">${f.pago?'<button class="btn red" id="fUn">Desmarcar paga</button>':''}<span class="sp"></span><button class="btn" id="fOk">${f.pago?'Atualizar valor':'Marcar fatura como paga'}</button></div>
+    ${f.its.length?(f.pago
+      ? `<button class="btn red full" style="margin-top:12px" id="fUn">Desmarcar fatura paga</button>`
+      : `<button class="btn full" style="margin-top:12px" id="fOk">Pagar fatura de ${MESL[M%12].toLowerCase()} · ${brl(f.soma)}</button>`):''}
+    ${f.its.length?`<details class="dif" style="margin-top:10px"><summary class="small mut">Paguei um valor diferente</summary>
+      <div class="row" style="margin-top:8px"><input class="inp" id="fV" inputmode="decimal" value="${String(f.pago?f.valor:f.soma).replace('.',',')}"><button class="btn sec" id="fOk2">Salvar</button></div></details>`:''}
     <div class="row" style="margin-top:10px"><button class="btn sec" style="flex:1" id="fAdd">+ Compra</button><button class="btn sec" style="flex:1" id="fEdC">✎ Cartão</button></div>`);
   m.querySelector('[data-close]').onclick=()=>fecharModal();
   m.querySelector('#fM').onclick=()=>{ m.remove(); abrirFatura(cid,M-1); };
@@ -496,10 +499,12 @@ function abrirFatura(cid, M=S.month){
   m.querySelectorAll('[data-ed]').forEach(el=>el.onclick=()=>{ const [k,id]=el.dataset.ed.split(':'); m.remove(); k==='lan'?formLanc(S.lan.find(x=>x.id===id)):formRec(S.rec.find(x=>x.id===id)); });
   m.querySelector('#fAdd').onclick=()=>{ m.remove(); formLanc({forma:'Crédito', cartao_id:cid}); };
   m.querySelector('#fEdC').onclick=()=>{ m.remove(); formCartao(c); };
-  m.querySelector('#fOk').onclick=async()=>{ const v=num(m.querySelector('#fV').value);
+  const pagar=async v=>{
     try{ if(f.fp) Object.assign(f.fp, N(await DB.update('faturas_pagas',f.fp.id,{valor:v})));
          else S.fat.push(N(await DB.insert('faturas_pagas',{cartao_id:cid, mes:dateOfIdx(M), valor:v, pago_em:todayISO()})));
          fecharModal(); render(); toast('Fatura atualizada ✓'); }catch(e){erro(e);} };
+  m.querySelector('#fOk')?.addEventListener('click',()=>pagar(f.soma));
+  m.querySelector('#fOk2')?.addEventListener('click',()=>pagar(num(m.querySelector('#fV').value)));
   m.querySelector('#fUn')?.addEventListener('click',async()=>{ try{ await DB.remove('faturas_pagas',f.fp.id); S.fat=S.fat.filter(x=>x.id!==f.fp.id); fecharModal(); render(); }catch(e){erro(e);} });
 }
 
@@ -725,6 +730,9 @@ function ligarFormaPicker(m, p, aoMudar){
 }
 function opcoesCartao(sel){ return S.cart.filter(c=>c.ativo||c.id===sel).map(c=>`<option value="${c.id}" ${sel===c.id?'selected':''}>${esc(c.nome)} (fecha ${c.dia_fechamento} · vence ${c.dia_vencimento})</option>`).join(''); }
 
+const VMODOS=[['parcela','Valor da parcela'],['total','Total da compra'],['falta','O que falta pagar']];
+const segValor = id => `<label>O valor que você digitou é…</label><div class="seg" id="${id}">${VMODOS.map(([k,t],i)=>`<button type="button" data-v="${k}" class="${i===0?'on':''}">${t}</button>`).join('')}</div>`;
+function valorParcela(modo, v, pi, tot){ if(!tot) return v; if(modo==='total') return r2(v/tot); if(modo==='falta') return r2(v/Math.max(1,tot-pi+1)); return v; }
 function bancosReserva(){ return [...new Set([...BANCOS_PAG, ...S.res.map(r=>r.banco)])]; }
 function bancoPicker(id, sel){ return `<div class="cats" id="${id}">${bancosReserva().map(b=>`<button type="button" class="cat ${sel===b?'on':''}" data-v="${esc(b)}"><i style="background:${corBanco(b)}"></i>${esc(b)}</button>`).join('')}</div>`; }
 function ligarBancoPicker(m,id,sel){ let v=sel||null; m.querySelector('#'+id).onclick=e=>{ const b=e.target.closest('[data-v]'); if(!b) return; v=b.dataset.v; m.querySelectorAll('#'+id+' .cat').forEach(x=>x.classList.toggle('on',x===b)); }; return ()=>v; }
@@ -751,7 +759,7 @@ function formLanc(l={}){
       <label>Até quando? <span class="small">(opcional)</span></label><input class="inp" type="month" id="fAte"></div>
     <div id="fParcBox" style="display:none"><div class="two-col"><div><label>Estou na parcela</label><input class="inp" id="fPI" type="number" min="1" value="1"></div>
       <div><label>Total de parcelas</label><input class="inp" id="fTot" type="number" min="1" placeholder="ex: 60"></div></div>
-      <label id="fTotalBox" style="display:none;gap:8px;align-items:center;color:var(--txt)"><input type="checkbox" id="fEhTotal"> O valor acima é o total da compra (dividir pelas parcelas)</label></div>`:''}
+      ${segValor('fVM')}</div>`:''}
     <p class="small mut" id="fInfo" style="margin:10px 0 0"></p>
     <label style="display:flex;gap:8px;align-items:center;color:var(--txt)" id="fPagoBox"><input type="checkbox" id="fPago" ${l.pago!==false?'checked':''}> <span id="fPagoT">Já paguei</span></label>
     <div class="row" style="margin-top:16px">${novo?'':'<button class="btn red" id="fDel">Excluir</button>'}<span class="sp"></span><button class="btn" id="fSave">Salvar</button></div>`);
@@ -765,23 +773,26 @@ function formLanc(l={}){
     if($m('#fModoParc')) $m('#fModoParc').style.display=res?'none':''; if(res&&modo==='parc'){ modo='uma'; marcaModo(); }
     $m('#fRepBox') && ($m('#fRepBox').style.display=modo==='repete'?'block':'none');
     $m('#fParcBox') && ($m('#fParcBox').style.display=modo==='parc'?'block':'none');
-    $m('#fTotalBox') && ($m('#fTotalBox').style.display=modo==='parc'?'flex':'none');
+
     $m('#fPagoBox').style.display=(cred||res||modo!=='uma')?'none':'flex';
     $m('#fPagoT').textContent=t==='receita'?'Já recebi':'Já paguei';
-    const ehTot=$m('#fEhTotal')?.checked, pi=parseInt($m('#fPI')?.value)||1, tot=parseInt($m('#fTot')?.value)||0, v=num($m('#fVal').value);
-    $m('#fValL').textContent = modo==='parc' ? (ehTot?'Valor total (R$)':'Valor da parcela (R$)') : modo==='repete' ? 'Valor por vez (R$)' : 'Valor (R$)';
+    const vm=vmodo, pi=parseInt($m('#fPI')?.value)||1, tot=parseInt($m('#fTot')?.value)||0, v=num($m('#fVal').value);
+    $m('#fValL').textContent = modo==='parc' ? {parcela:'Valor da parcela (R$)',total:'Total da compra (R$)',falta:'Quanto falta pagar (R$)'}[vm] : modo==='repete' ? 'Valor por vez (R$)' : 'Valor (R$)';
     $m('#fDataL').textContent = modo==='parc' ? (cred?'Data da compra':'Vencimento desta parcela') : modo==='repete' ? 'Primeira data' : 'Data';
     const data=$m('#fData').value; let info='';
     if (modo==='parc' && tot){ const base = c&&data ? mesFaturaDaCompra(c,data) : data ? idxOf(data) : S.month; const fim = base + (tot-pi);
-      info = `${tot-pi>0?`Faltam <b>${tot-pi}</b> parcelas depois desta`:'É a última parcela'} · última em <b>${labelIdx(fim)}</b>${ehTot&&tot?` · ${tot}x de ${brl(v/tot)}`:''}${c?` · cai nas faturas do ${esc(c.nome)}`:''}.`; }
+      const vp=valorParcela(vm,v,pi,tot);
+      info = `<b>${brl(vp)} por mês</b> · parcela ${pi} de ${tot} · ${tot-pi>0?`faltam ${tot-pi} depois desta`:'é a última'} · última em <b>${labelIdx(fim)}</b> · total restante ${brl(vp*(tot-pi+1))}${c?` · nas faturas do ${esc(c.nome)}`:''}.`; }
     else if (c && data) info = `Cai na fatura de <b>${labelIdx(mesFaturaDaCompra(c,data))}</b> (vence ${fmtDia(vencFatura(c,mesFaturaDaCompra(c,data)))}).`;
     else if (res) info = 'O valor vai para o saldo do banco escolhido (aba Guardado) e conta como reserva no mês.';
     $m('#fInfo').innerHTML=info;
   };
+  let vmodo='parcela';
+  $m('#fVM')?.addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b) return; vmodo=b.dataset.v; m.querySelectorAll('#fVM button').forEach(x=>x.classList.toggle('on',x===b)); atualiza(); });
   const marcaModo=()=>m.querySelectorAll('#fModo button').forEach(x=>x.classList.toggle('on',x.dataset.v===modo));
   $m('#fModo')?.addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b) return; modo=b.dataset.v; marcaModo(); atualiza(); });
   $m('#fTipo').onclick=e=>{ const b=e.target.closest('button'); if(!b) return; t=b.dataset.v; m.querySelectorAll('#fTipo button').forEach(x=>x.classList.toggle('on',x===b)); atualiza(); };
-  ['#fVal','#fData','#fCart','#fPI','#fTot','#fEhTotal','#fRep'].forEach(s=>{ const el=$m(s); if(el){ el.addEventListener('input',atualiza); el.addEventListener('change',atualiza); } });
+  ['#fVal','#fData','#fCart','#fPI','#fTot','#fRep'].forEach(s=>{ const el=$m(s); if(el){ el.addEventListener('input',atualiza); el.addEventListener('change',atualiza); } });
   atualiza();
   $m('[data-close]').onclick=()=>fecharModal();
   $m('#fSave').onclick=async()=>{
@@ -804,7 +815,7 @@ function formLanc(l={}){
         if (novo && modo==='parc'){
           const pi=Math.max(1,parseInt($m('#fPI').value)||1), tot=parseInt($m('#fTot').value);
           if(!tot || tot<pi) return toast('Informe o total de parcelas');
-          const vp = $m('#fEhTotal').checked ? r2(valor/tot) : valor;
+          const vp = valorParcela(vmodo, valor, pi, tot);
           S.rec.push(N(await DB.insert('recorrencias',{tipo:t, natureza:'parcelado', frequencia:'mensal', descricao, valor:vp, regra_dia:'dia_fixo', dia:c?null:d.getDate(),
             inicio:dateOfIdx(c?mesFaturaDaCompra(c,data):idxOf(data)), fim:null, parcela_inicial:pi, total_parcelas:tot, cartao_id:cid, forma, banco, ativo:true})));
         } else if (novo && modo==='repete'){
@@ -857,6 +868,7 @@ function formRec(r={}){
     <div id="rParc" style="display:${nat==='parcelado'?'block':'none'}">
       <div class="two-col"><div><label>Nº da parcela nesse mês</label><input class="inp" id="rPI" type="number" min="1" value="${r.parcela_inicial??''}" placeholder="ex: 6"></div>
       <div><label>Total de parcelas</label><input class="inp" id="rTot" type="number" min="1" value="${r.total_parcelas??''}" placeholder="ex: 60"></div></div>
+      ${segValor('rVM')}
       <p class="small mut" id="rParcInfo" style="margin:6px 0 0"></p></div>
     <label>Termina em <span class="small">(opcional)</span></label><input class="inp" type="month" id="rFim" value="${r.fim?r.fim.slice(0,7):''}">
     <label>Observação</label><input class="inp" id="rObs" value="${esc(r.observacao||'')}">
@@ -875,10 +887,14 @@ function formRec(r={}){
     $m('#rCartInfo').innerHTML = c ? `Entra na fatura do ${esc(c.nome)} (vence dia ${c.dia_vencimento}). "Começa em" = mês da primeira fatura.` : fr==='quinzenal' ? 'Conta 2 vezes no mês (no dia informado e 15 dias depois).' : fr==='semanal' ? 'Conta toda semana: o valor do mês = valor × nº de semanas.' : '';
     $m('#rValL').textContent = n==='parcelado' ? 'Valor da parcela (R$)' : fr==='mensal' ? 'Valor por mês (R$)' : 'Valor por vez (R$)';
     const pi=parseInt($m('#rPI').value), tot=parseInt($m('#rTot').value), ini=$m('#rIni').value;
-    $m('#rParcInfo').innerHTML = n==='parcelado' && tot && ini ? `Última parcela em <b>${labelIdx(idxOf(ini+'-01')+(tot-(pi||1))*(FREQ[fr]||FREQ.mensal)[1])}</b> · faltam ${tot-(pi||1)} depois desta.` : 'Não sabe o total? Deixe em branco e preencha "Termina em".';
+    const vp=valorParcela(rvmodo, num($m('#rVal').value), pi||1, tot);
+    if(n==='parcelado') $m('#rValL').textContent={parcela:'Valor da parcela (R$)',total:'Total da compra (R$)',falta:'Quanto falta pagar (R$)'}[rvmodo];
+    $m('#rParcInfo').innerHTML = n==='parcelado' && tot && ini ? `<b>${brl(vp)} por mês</b> · última parcela em <b>${labelIdx(idxOf(ini+'-01')+(tot-(pi||1))*(FREQ[fr]||FREQ.mensal)[1])}</b> · faltam ${tot-(pi||1)} depois desta · total restante ${brl(vp*(tot-(pi||1)+1))}.` : 'Não sabe o total? Deixe em branco e preencha "Termina em".';
   };
   const getForma=ligarFormaPicker(m,'r',()=>atualiza());
-  ['#rFreq','#rCart','#rPI','#rTot','#rIni'].forEach(s=>{ $m(s)?.addEventListener('input',atualiza); $m(s)?.addEventListener('change',atualiza); });
+  let rvmodo='parcela';
+  $m('#rVM').addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b) return; rvmodo=b.dataset.v; m.querySelectorAll('#rVM button').forEach(x=>x.classList.toggle('on',x===b)); atualiza(); });
+  ['#rFreq','#rCart','#rPI','#rTot','#rIni','#rVal'].forEach(s=>{ $m(s)?.addEventListener('input',atualiza); $m(s)?.addEventListener('change',atualiza); });
   $m('[data-close]').onclick=()=>fecharModal();
   $m('#rAnt')?.addEventListener('click',()=>{fecharModal();formAntecipar(r);});
   $m('#rNV')?.addEventListener('click',()=>{fecharModal();formNovoValor(r);});
@@ -888,7 +904,7 @@ function formRec(r={}){
   $m('#rSave').onclick=async()=>{
     const ini=$m('#rIni').value, fim=$m('#rFim').value, pi=parseInt($m('#rPI').value), tot=parseInt($m('#rTot').value), dia=parseInt($m('#rDia').value); let {forma, banco}=getForma(); let cid=forma==='Crédito'?($m('#rCart').value||null):null;
     if (t==='reserva'){ banco=getResB(); forma=null; cid=null; if(!banco) return toast('Escolha o banco da reserva'); }
-    const row={tipo:t, natureza:n, frequencia:$m('#rFreq').value, descricao:$m('#rDesc').value.trim()||null, valor:num($m('#rVal').value),
+    const row={tipo:t, natureza:n, frequencia:$m('#rFreq').value, descricao:$m('#rDesc').value.trim()||null, valor: n==='parcelado' ? valorParcela(rvmodo, num($m('#rVal').value), isNaN(pi)?1:pi, isNaN(tot)?0:tot) : num($m('#rVal').value),
       regra_dia:$m('#rRegra').value, dia:isNaN(dia)?null:dia, dia_semana:parseInt($m('#rSem').value), cartao_id:cid, forma, banco, inicio:ini?ini+'-01':null,
       fim:fim?fim+'-01':null, parcela_inicial:n==='parcelado'&&!isNaN(pi)?pi:null, total_parcelas:n==='parcelado'&&!isNaN(tot)?tot:null,
       observacao:$m('#rObs').value.trim()||null, ativo:$m('#rAtivo').checked};
