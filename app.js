@@ -138,7 +138,7 @@ async function loadAll(){
   S.rec=rec.map(N); S.pag=pag.map(N); S.lan=lan.map(N); S.metas=metas.map(N); S.apo=apo.map(N); S.res=res.map(N); S.rmov=rmov.map(N);
   S.cart=cart.map(N); S.fat=fat.map(N); S.cats=cats;
   const flag='fin_cats_seed_'+S.mode;
-  if (!S.cats.length && !localStorage.getItem(flag)){
+  if (false){
     try{ S.cats = await DB.insertMany('categorias', CATS_PADRAO.map(([nome,cor])=>({nome,cor}))); localStorage.setItem(flag,'1'); }catch(e){ console.error(e); }
   }
 }
@@ -176,21 +176,32 @@ function vencimento(r, M){
   if (r.dia) return diaNoMes(M, r.dia);
   return null;
 }
+const ROT = {despesa:'Saída', receita:'Entrada', reserva:'Reserva', retirada:'Retirada da reserva'};
+const rotulo = (tipo, d) => (d && String(d).trim()) || ROT[tipo] || '';
+const COR_T = {receita:'#22c55e', despesa:'#ef4444', reserva:'#15803d', retirada:'#f59e0b'};
+const resDe = id => S.res.find(r=>r.id===id);
+async function reservaDoBanco(banco){
+  let r=S.res.find(x=>x.banco===banco); if(r) return r;
+  r=N(await DB.insert('reservas',{nome:banco, banco, observacao:null})); S.res.push(r); return r;
+}
+const movDeRec = x => String(x.nota||'').startsWith('rec:');
 function itensBase(M){
   const a = S.rec.filter(r=>ocorre(r,M)).map(r=>{
     const p = S.pag.find(x=>x.recorrencia_id===r.id && idxOf(x.mes)===M);
     const c = r.cartao_id && cartao(r.cartao_id);
-    return {k:'rec', id:r.id, r, p, tipo:r.tipo, desc:r.descricao, cat:r.categoria||'Outros', cart: c?c.id:null,
+    return {k:'rec', id:r.id, r, p, tipo:r.tipo, desc:rotulo(r.tipo,r.descricao), cat:r.categoria||'', cart: c?c.id:null, banco:r.banco,
             valor: p ? p.valor : r2(r.valor*vezesNoMes(r,M)), pago: !!p, data: vencimento(r,M), parc: parcInfo(r,M)};
   });
   const b = S.lan.filter(l=>{ const c=l.cartao_id && cartao(l.cartao_id); return c ? mesFaturaDaCompra(c,l.data)===M : idxOf(l.data)===M; })
-    .map(l=>{ const c=l.cartao_id && cartao(l.cartao_id); return {k:'lan', id:l.id, l, tipo:l.tipo, desc:l.descricao, cat:l.categoria||'Outros', cart:c?c.id:null,
+    .map(l=>{ const c=l.cartao_id && cartao(l.cartao_id); return {k:'lan', id:l.id, l, tipo:l.tipo, desc:rotulo(l.tipo,l.descricao), cat:l.categoria||'', cart:c?c.id:null, banco:l.banco,
             valor:l.valor, pago:!!l.pago, data:parseDate(l.data)}; });
   return a.concat(b);
 }
 const ordData = (x,y)=>(x.data?x.data.getTime():9e15)-(y.data?y.data.getTime():9e15);
 function itensMes(M){
   const base=itensBase(M), out=base.filter(i=>!i.cart), by={};
+  S.rmov.filter(x=>x.tipo!=='ajuste' && !movDeRec(x) && idxOf(x.data)===M).forEach(x=>{ const rs=resDe(x.reserva_id); const tp=x.valor>=0?'reserva':'retirada';
+    out.push({k:'mov', id:x.id, x, tipo:tp, desc:rotulo(tp,x.nota), cat:'', banco:rs?rs.banco:'', valor:Math.abs(x.valor), pago:true, data:parseDate(x.data)}); });
   base.filter(i=>i.cart).forEach(i=>(by[i.cart] ||= []).push(i));
   Object.entries(by).forEach(([cid,its])=>{
     const c=cartao(cid), fp=S.fat.find(f=>f.cartao_id===cid && idxOf(f.mes)===M);
@@ -211,14 +222,17 @@ const corBanco = b => BANCOS[b] || '#94a3b8';
 function totalGuardado(){ return Math.round(S.res.reduce((s,r)=>s+saldoRes(r.id),0)*100)/100; }
 function porBanco(){ const m={}; S.res.forEach(r=>{ m[r.banco]=(m[r.banco]||0)+saldoRes(r.id); }); return Object.entries(m).sort((a,b)=>b[1]-a[1]); }
 function totais(M){
-  const it = itensMes(M); const t = {entradas:0,saidas:0,recebido:0,pago:0,fixas:0,parcelas:0,variaveis:0,extras:0};
+  const it = itensMes(M); const t = {entradas:0,saidas:0,reserva:0,recebido:0,pago:0,fixas:0,parcelas:0,variaveis:0,extras:0};
   const classe = i => { const v=i.tipo==='receita'?-i.valor:i.valor; if (i.k==='lan') t.variaveis+=v; else if (i.r.natureza==='parcelado') t.parcelas+=v; else t.fixas+=v; };
   it.forEach(i=>{
     if (i.k==='fat'){ t.saidas+=i.valor; if(i.pago) t.pago+=i.valor; i.its.forEach(classe); return; }
+    if (i.k==='mov'){ t.reserva += i.tipo==='reserva'?i.valor:-i.valor; return; }
+    if (i.tipo==='reserva'){ t.reserva+=i.valor; return; }
     if (i.tipo==='receita'){ t.entradas+=i.valor; if(i.pago) t.recebido+=i.valor; if(i.k==='lan') t.extras+=i.valor; }
     else { t.saidas+=i.valor; if(i.pago) t.pago+=i.valor; classe(i); }
   });
-  t.sobra = t.entradas - t.saidas; t.guardado = aportesMes(M); t.livre = t.sobra - t.guardado; t.aPagar = t.saidas - t.pago;
+  t.reserva += S.apo.filter(x=>idxOf(x.data)===M).reduce((s,x)=>s+x.valor,0);
+  t.sobra = t.entradas - t.saidas - t.reserva; t.guardado=t.reserva; t.livre=t.sobra; t.aPagar = t.saidas - t.pago;
   Object.keys(t).forEach(k=>t[k]=r2(t[k]));
   return t;
 }
@@ -273,7 +287,6 @@ function escolherMes(){
 }
 
 function linhaItem(i, comCheck=true){
-  const sinal = i.tipo==='receita' ? '+' : '−';
   const tags = [];
   if (i.k==='fat'){
     const quando=`vence ${fmtDia(i.data)}`, estado=i.pago?'paga':'a pagar';
@@ -286,16 +299,19 @@ function linhaItem(i, comCheck=true){
   if (i.parc){ if(i.parc.n && i.parc.total) tags.push(`<span class="tag p">${i.parc.n}/${i.parc.total}${i.parc.restantes?` · faltam ${i.parc.restantes}`:' · última'}</span>`);
                else if(i.parc.restantes!=null) tags.push(`<span class="tag p">${i.parc.restantes===0?'última parcela':(i.parc.restantes+1)+' restantes · até '+shortIdx(i.parc.fim)}</span>`); }
   if (i.k==='rec' && i.r.frequencia && i.r.frequencia!=='mensal') tags.push(`<span class="tag">${FREQ[i.r.frequencia][0]}</span>`);
-  const fo = i.k==='lan' ? i.l.forma : i.k==='rec' ? i.r.forma : null, ba = i.k==='lan' ? i.l.banco : i.k==='rec' ? i.r.banco : null;
-  if (fo && fo!=='Crédito') tags.push(`<span class="tag">${(FORMAS.find(f=>f[0]===fo)||['',''])[1]} ${esc(fo)}${ba?' · '+esc(ba):''}</span>`);
-  if (i.k==='lan') tags.push(`<span class="tag">avulso</span>`);
+  const fo = i.k==='lan' ? i.l.forma : i.k==='rec' ? i.r.forma : null;
+  if (i.tipo==='reserva'||i.tipo==='retirada') { if(i.banco) tags.push(`<span class="tag" style="background:#0f2a1a;color:#86efac">${i.tipo==='reserva'?'→':'←'} ${esc(i.banco)}</span>`); }
+  else if (fo && fo!=='Crédito') tags.push(`<span class="tag">${(FORMAS.find(f=>f[0]===fo)||['',''])[1]} ${esc(fo)}${i.banco?' · '+esc(i.banco):''}</span>`);
   if (i.cart) { const c=cartao(i.cart); tags.push(`<span class="tag">💳 ${esc(c.nome)}</span>`); comCheck=false; }
+  if (i.k==='mov') comCheck=false;
   const quando = i.data ? fmtDia(i.data) : 'sem dia';
-  const estado = i.cart ? 'na fatura' : i.tipo==='receita' ? (i.pago?'recebido':'a receber') : (i.pago?'pago':'a pagar');
-  return `<div class="item ${i.pago&&!i.cart?'done':''}" data-a="abrir" data-k="${i.k}" data-id="${i.id}">
-    ${comCheck?`<button class="chk ${i.pago?'on':''}" data-a="toggle" data-k="${i.k}" data-id="${i.id}" aria-label="Marcar como ${i.tipo==='receita'?'recebido':'pago'}">${i.pago?'✓':''}</button>`:'<span class="chk ghost"></span>'}
-    <div class="sp"><div class="t"><span class="dot" style="background:${corCat(i.cat)}"></span>${esc(i.desc)}</div><div class="small mut">${quando} · ${esc(i.cat)} · ${estado} ${tags.join('')}</div></div>
-    <div class="v ${i.tipo==='receita'?'in':'out'}">${sinal} ${brl(i.valor)}</div>
+  const estado = i.cart ? 'na fatura' : i.k==='mov' ? (i.tipo==='reserva'?'guardado':'retirado') : i.tipo==='reserva' ? (i.pago?'guardado':'a guardar') : i.tipo==='receita' ? (i.pago?'recebido':'a receber') : (i.pago?'pago':'a pagar');
+  const cls = i.tipo==='receita'?'in':i.tipo==='reserva'?'res':i.tipo==='retirada'?'warn':'out';
+  const sinal = i.tipo==='receita'?'+':i.tipo==='reserva'?'→':i.tipo==='retirada'?'←':'−';
+  return `<div class="item ${i.pago&&!i.cart&&i.k!=='mov'?'done':''}" data-a="abrir" data-k="${i.k}" data-id="${i.id}">
+    ${comCheck?`<button class="chk ${i.pago?'on':''}" data-a="toggle" data-k="${i.k}" data-id="${i.id}" aria-label="Marcar como feito">${i.pago?'✓':''}</button>`:'<span class="chk ghost"></span>'}
+    <div class="sp"><div class="t"><span class="dot" style="background:${COR_T[i.tipo]||'#94a3b8'}"></span>${esc(i.desc)}</div><div class="small mut">${quando} · ${estado} ${tags.join('')}</div></div>
+    <div class="v ${cls}">${sinal} ${brl(i.valor)}</div>
     <button class="ed" data-a="editar-item" data-k="${i.k}" data-id="${i.id}" aria-label="Editar ou excluir">✎</button></div>`;
 }
 
@@ -318,21 +334,21 @@ function vHome(){
   return seletorMes() + `
   <div class="grid two">
     <div class="card hero">
-      <div class="mut small">Sobra prevista no mês</div>
+      <div class="mut small">Sobra livre no mês</div>
       <div class="big ${t.sobra>=0?'in':'out'}">${brl(t.sobra)}</div>
       <div class="kpis">
         <div class="kpi"><span class="small mut">Entradas</span><b class="in">${brl(t.entradas)}</b></div>
         <div class="kpi"><span class="small mut">Saídas</span><b class="out">${brl(t.saidas)}</b></div>
-        <div class="kpi"><span class="small mut">Já pago</span><b>${brl(t.pago)}</b></div>
+        <div class="kpi"><span class="small mut">Reserva</span><b class="res">${brl(t.reserva)}</b></div>
         <div class="kpi"><span class="small mut">Falta pagar</span><b class="warn">${brl(t.aPagar)}</b></div>
       </div>
-      <div class="bar"><i style="width:${uso}%"></i></div>
-      <div class="small mut" style="margin-top:6px">${uso}% da renda comprometida${t.guardado?` · guardado no mês: ${brl(t.guardado)} · livre: <b class="${t.livre>=0?'in':'out'}">${brl(t.livre)}</b>`:''}</div>
+      <div class="bar" style="display:flex">${t.entradas>0?`<i style="width:${Math.min(100,t.saidas/t.entradas*100)}%;background:#ef4444"></i><i style="width:${Math.max(0,Math.min(100-Math.min(100,t.saidas/t.entradas*100),t.reserva/t.entradas*100))}%;background:#15803d"></i>`:''}</div>
+      <div class="small mut" style="margin-top:6px">${uso}% da entrada vai para saídas${t.reserva?` · ${t.entradas>0?Math.round(t.reserva/t.entradas*100):0}% para reserva`:''}</div>
     </div>
     <div class="card">
-      <h2>Para onde vai o dinheiro</h2>
+      <h2>Resumo do mês</h2>
       <div class="chartbox"><canvas id="cDonut"></canvas></div>
-      <div class="legend" id="lgDonut"></div>
+      <div class="legend"><span><i style="background:#22c55e"></i>Entrada ${brl(t.entradas)}</span><span><i style="background:#ef4444"></i>Saída ${brl(t.saidas)}</span><span><i style="background:#15803d"></i>Reserva ${brl(t.reserva)}</span></div>
     </div>
   </div>
   <div class="grid two">
@@ -346,7 +362,7 @@ function vHome(){
         const pct = pi.n && pi.total ? Math.round(pi.n/pi.total*100) : null;
         const restVal = pi.restantes!=null ? (pi.restantes+1)*r.valor : null;
         return `<div class="item" data-a="editar-rec" data-id="${r.id}"><div class="sp">
-          <div class="row"><span class="t">${esc(r.descricao)}${r.cartao_id&&cartao(r.cartao_id)?` <span class="tag">💳 ${esc(cartao(r.cartao_id).nome)}</span>`:''}</span><span class="sp"></span><span class="small">${brl(r.valor)}/mês</span></div>
+          <div class="row"><span class="t">${esc(rotulo(r.tipo,r.descricao))}${r.cartao_id&&cartao(r.cartao_id)?` <span class="tag">💳 ${esc(cartao(r.cartao_id).nome)}</span>`:''}</span><span class="sp"></span><span class="small">${brl(r.valor)}/mês</span></div>
           <div class="small mut">${pi.n&&pi.total?`parcela ${pi.n} de ${pi.total} · `:''}${pi.fim!=null?`termina em ${shortIdx(pi.fim)}`:'sem fim definido'}${restVal!=null?` · resta ${brl(restVal)}`:''}</div>
           ${pct!=null?`<div class="pbar"><i style="width:${pct}%"></i></div>`:''}</div></div>`;}).join('')
         : '<div class="empty">Nenhum parcelamento.</div>'}
@@ -355,7 +371,7 @@ function vHome(){
   <div class="card">
     <h2>Próximos 12 meses</h2>
     <div class="chartbox" style="height:260px"><canvas id="cProj"></canvas></div>
-    <div class="small mut" style="margin-top:8px">Barras: entradas e saídas previstas. Linha: sobra. Conforme as parcelas terminam, a sobra sobe.</div>
+    <div class="small mut" style="margin-top:8px">Verde: entrada · vermelho: saída · verde escuro: reserva · linha: sobra livre. Conforme as parcelas terminam, a sobra sobe.</div>
   </div>
   ${S.res.length?`<div class="card" data-tab="guardado" style="cursor:pointer"><div class="row"><h2 class="sp" style="margin:0">Dinheiro guardado</h2><b class="in">${brl(totalGuardado())}</b></div>
     <div class="legend">${porBanco().map(([b,v])=>`<span><i style="background:${corBanco(b)}"></i>${esc(b)} ${brl(v)}</span>`).join('')}</div></div>`:''}
@@ -369,22 +385,21 @@ function cardMetaMini(m){ const g=guardadoMeta(m.id), p=Math.min(100,Math.round(
 function desenharGraficos(){
   if (typeof Chart==='undefined') return;
   Chart.defaults.color='#9a9aab'; Chart.defaults.borderColor='#2a2a36'; Chart.defaults.font.family='-apple-system,Segoe UI,Roboto,sans-serif';
-  const M=S.month, porCat={};
-  expandir(itensMes(M)).filter(i=>i.tipo==='despesa').forEach(i=>{ const k=i.cat; porCat[k]=r2((porCat[k]||0)+i.valor); });
-  const ent = Object.entries(porCat).sort((a,b)=>b[1]-a[1]);
+  const M=S.month, t0=totais(M);
   const d = $('#cDonut');
-  if (d && ent.length){
-    S.charts.d = new Chart(d,{type:'doughnut',data:{labels:ent.map(e=>e[0]),datasets:[{data:ent.map(e=>e[1]),backgroundColor:ent.map(e=>corCat(e[0])),borderWidth:0}]},
-      options:{maintainAspectRatio:false,cutout:'68%',plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>`${c.label}: ${brl(c.raw)}`}}}}});
-    $('#lgDonut').innerHTML = ent.map((e,i)=>`<span><i style="background:${corCat(e[0])}"></i>${esc(e[0])} ${brl(e[1])}</span>`).join('');
-  } else if (d) d.parentElement.innerHTML='<div class="empty">Sem gastos neste mês.</div>';
+  if (d){
+    S.charts.d = new Chart(d,{type:'bar',data:{labels:['Entrada','Saída','Reserva'],datasets:[{data:[t0.entradas,t0.saidas,t0.reserva],backgroundColor:['#22c55e','#ef4444','#15803d'],borderRadius:8,maxBarThickness:70}]},
+      options:{maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>brl(c.raw)}}},
+        scales:{y:{beginAtZero:true,ticks:{callback:v=>'R$ '+Number(v).toLocaleString('pt-BR')}},x:{grid:{display:false}}}}});
+  }
   const p = $('#cProj');
   if (p){
     const ms=[...Array(12)].map((_,i)=>M+i), ts=ms.map(totais);
     S.charts.p = new Chart(p,{data:{labels:ms.map(shortIdx),datasets:[
-      {type:'line',label:'Sobra',data:ts.map(t=>t.sobra),borderColor:'#7c5cff',backgroundColor:'#7c5cff',tension:.3,pointRadius:3,order:0},
-      {type:'bar',label:'Entradas',data:ts.map(t=>t.entradas),backgroundColor:'#22c55e99',borderRadius:5,order:1},
-      {type:'bar',label:'Saídas',data:ts.map(t=>t.saidas),backgroundColor:'#ef444499',borderRadius:5,order:1}]},
+      {type:'line',label:'Sobra livre',data:ts.map(t=>t.sobra),borderColor:'#a78bfa',backgroundColor:'#a78bfa',tension:.3,pointRadius:3,order:0},
+      {type:'bar',label:'Entrada',data:ts.map(t=>t.entradas),backgroundColor:'#22c55e',borderRadius:4,order:1},
+      {type:'bar',label:'Saída',data:ts.map(t=>t.saidas),backgroundColor:'#ef4444',borderRadius:4,order:1},
+      {type:'bar',label:'Reserva',data:ts.map(t=>t.reserva),backgroundColor:'#15803d',borderRadius:4,order:1}]},
       options:{maintainAspectRatio:false,interaction:{mode:'index',intersect:false},
         plugins:{legend:{labels:{boxWidth:10,boxHeight:10}},tooltip:{callbacks:{label:c=>`${c.dataset.label}: ${brl(c.raw)}`}}},
         scales:{y:{ticks:{callback:v=>'R$ '+Number(v).toLocaleString('pt-BR')}},x:{grid:{display:false}}}}});
@@ -395,18 +410,19 @@ function vContas(){
   const grupos = [
     ['Entradas recorrentes', r=>r.tipo==='receita'],
     ['Gastos fixos / recorrentes', r=>r.tipo==='despesa' && r.natureza==='fixo'],
-    ['Parcelamentos', r=>r.tipo==='despesa' && r.natureza==='parcelado']];
+    ['Parcelamentos', r=>r.tipo==='despesa' && r.natureza==='parcelado'],
+    ['Reservas programadas', r=>r.tipo==='reserva']];
   const M=S.month;
   const linha = r => { const fim=recFim(r), pi=parcInfo(r,Math.max(M,idxOf(r.inicio))); const acabou = fim!=null && fim<M;
     const c = r.cartao_id && cartao(r.cartao_id);
     const dia = c ? `fatura ${esc(c.nome)} (dia ${c.dia_vencimento})` : r.frequencia==='semanal' ? `toda ${DSEM[r.dia_semana??1]}` : r.regra_dia==='dia_util' ? `${r.dia||5}º dia útil` : (r.dia?`dia ${r.dia}`:'sem dia');
     return `<div class="item" data-a="editar-rec" data-id="${r.id}" style="${!r.ativo||acabou?'opacity:.45':''}"><div class="sp">
-      <div class="t"><span class="dot" style="background:${corCat(r.categoria||'Outros')}"></span>${esc(r.descricao)}</div>
-      <div class="small mut">${dia} · ${esc(r.categoria||'Outros')}
+      <div class="t"><span class="dot" style="background:${COR_T[r.tipo]}"></span>${esc(rotulo(r.tipo,r.descricao))}</div>
+      <div class="small mut">${dia}${r.tipo==='reserva'&&r.banco?` · → ${esc(r.banco)}`:r.forma?` · ${esc(r.forma)}${r.banco?' '+esc(r.banco):''}`:''}
       ${r.frequencia&&r.frequencia!=='mensal'?` <span class="tag">${FREQ[r.frequencia][0]}</span>`:''}
       ${pi&&pi.n&&pi.total?` <span class="tag p">${pi.n}/${pi.total} · faltam ${pi.restantes}</span>`:''}${fim!=null?` <span class="tag">até ${shortIdx(fim)}</span>`:''}${acabou?' <span class="tag w">encerrada</span>':''}${!r.ativo?' <span class="tag w">pausada</span>':''}</div>
       ${r.observacao?`<div class="small warn">${esc(r.observacao)}</div>`:''}</div>
-      <div class="v ${r.tipo==='receita'?'in':'out'}">${brl(r.valor)}</div><button class="ed" data-a="editar-rec" data-id="${r.id}" aria-label="Editar ou excluir">✎</button></div>`; };
+      <div class="v ${r.tipo==='receita'?'in':r.tipo==='reserva'?'res':'out'}">${brl(r.valor)}</div><button class="ed" data-a="editar-rec" data-id="${r.id}" aria-label="Editar ou excluir">✎</button></div>`; };
   return `<div class="top"><h1 class="sp">Contas</h1><button class="btn" data-a="nova-rec">+ Conta</button></div>
     <p class="small mut" style="margin-top:-6px">Tudo que se repete ou é parcelado. Aparece sozinho nos meses certos.</p>
     ${grupos.map(([t,f])=>{ const l=S.rec.filter(f); const tot=r2(l.filter(r=>ocorre(r,M)).reduce((s,r)=>s+r.valor*vezesNoMes(r,M),0));
@@ -415,7 +431,7 @@ function vContas(){
 
 function vLanc(){
   const M=S.month; let l=S.lan.filter(x=>idxOf(x.data)===M).map(x=>{ const c=x.cartao_id&&cartao(x.cartao_id);
-    return {k:'lan', id:x.id, l:x, tipo:x.tipo, desc:x.descricao, cat:x.categoria||'Outros', cart:c?c.id:null, valor:x.valor, pago:!!x.pago, data:parseDate(x.data)}; }).sort(ordData);
+    return {k:'lan', id:x.id, l:x, tipo:x.tipo, desc:rotulo(x.tipo,x.descricao), cat:'', banco:x.banco, cart:c?c.id:null, valor:x.valor, pago:!!x.pago, data:parseDate(x.data)}; }).sort(ordData);
   if (S.lanFiltro!=='todos') l=l.filter(i=>i.tipo===S.lanFiltro);
   const ent=l.filter(i=>i.tipo==='receita').reduce((s,i)=>s+i.valor,0), sai=l.filter(i=>i.tipo==='despesa').reduce((s,i)=>s+i.valor,0);
   return seletorMes() + `
@@ -455,8 +471,8 @@ function abrirFatura(cid, M=S.month){
     <div class="top" style="margin-top:10px"><button class="mbtn" id="fM">‹</button><div class="mname">${labelIdx(M)}</div><button class="mbtn" id="fP">›</button></div>
     <p class="small mut" style="margin-top:-6px">Fecha ${fmtDia(fechFatura(c,M))} · vence ${fmtDia(vencFatura(c,M))} ${f.pago?'· <b class="in">paga</b>':''}</p>
     <div class="row"><span class="sp mut">Total das compras</span><b style="font-size:20px">${brl(f.soma)}</b></div>
-    ${f.its.length ? f.its.map(i=>`<div class="item" data-ed="${i.k}:${i.id}"><div class="sp"><div class="t"><span class="dot" style="background:${corCat(i.cat)}"></span>${esc(i.desc)}</div>
-      <div class="small mut">${i.k==='lan'?fmtDia(i.data)+' · ':''}${esc(i.cat)}${i.parc&&i.parc.n&&i.parc.total?` <span class="tag p">${i.parc.n}/${i.parc.total} · faltam ${i.parc.restantes}</span>`:''}${i.k==='rec'&&i.r.natureza==='fixo'?' <span class="tag">recorrente</span>':''}</div></div>
+    ${f.its.length ? f.its.map(i=>`<div class="item" data-ed="${i.k}:${i.id}"><div class="sp"><div class="t">${esc(i.desc)}</div>
+      <div class="small mut">${i.k==='lan'?fmtDia(i.data):''}${i.parc&&i.parc.n&&i.parc.total?` <span class="tag p">${i.parc.n}/${i.parc.total} · faltam ${i.parc.restantes}</span>`:''}${i.k==='rec'&&i.r.natureza==='fixo'?' <span class="tag">recorrente</span>':''}</div></div>
       <div class="v ${i.tipo==='receita'?'in':'out'}">${i.tipo==='receita'?'+':''}${brl(i.valor)}</div><button class="ed" aria-label="Editar">✎</button></div>`).join('')
       : '<div class="empty">Nenhuma compra nesta fatura.</div>'}
     <label>Valor pago / a pagar (R$)</label><input class="inp" id="fV" inputmode="decimal" value="${String(f.pago?f.valor:f.soma).replace('.',',')}">
@@ -601,7 +617,7 @@ function formReserva(r={}){
     ${novo?`<label>Quanto tem hoje (R$)</label><input class="inp" id="rbS" inputmode="decimal" placeholder="0,00">`:''}
     <label>Observação (opcional)</label><input class="inp" id="rbObs" value="${esc(r.observacao||'')}" placeholder="ex: rende 100% CDI">
     <div class="row" style="margin-top:16px">${novo?'':'<button class="btn red" id="rbDel">Excluir</button>'}<span class="sp"></span><button class="btn" id="rbOk">Salvar</button></div>
-    ${hist.length?`<h2 style="margin-top:18px">Movimentações</h2>${hist.map(x=>`<div class="item"><div class="sp"><div class="small">${nomeTipo[x.tipo]}${x.nota?' · '+esc(x.nota):''}</div><div class="small mut">${x.data.split('-').reverse().join('/')}</div></div><span class="${x.valor>=0?'in':'out'}">${x.valor>=0?'+':'−'} ${brl(Math.abs(x.valor))}</span><button class="chk" data-delmov="${x.id}" title="Apagar">✕</button></div>`).join('')}`:''}`);
+    ${hist.length?`<h2 style="margin-top:18px">Movimentações</h2>${hist.map(x=>`<div class="item"><div class="sp"><div class="small">${nomeTipo[x.tipo]}${movDeRec(x)?' · reserva programada':x.nota?' · '+esc(x.nota):''}</div><div class="small mut">${x.data.split('-').reverse().join('/')}</div></div><span class="${x.valor>=0?'in':'out'}">${x.valor>=0?'+':'−'} ${brl(Math.abs(x.valor))}</span><button class="chk" data-delmov="${x.id}" title="Apagar">✕</button></div>`).join('')}`:''}`);
   let banco = outro ? 'outro' : (r.banco||bancos[0]);
   m.querySelector('[data-close]').onclick=()=>fecharModal();
   m.querySelector('#rbB').onclick=e=>{ const b=e.target.closest('button'); if(!b) return; banco=b.dataset.v; m.querySelectorAll('#rbB button').forEach(x=>x.classList.toggle('on',x===b)); m.querySelector('#rbO').style.display=banco==='outro'?'block':'none'; };
@@ -645,7 +661,6 @@ function formMovRes(id, tipo){
 
 function vMais(){
   return `<h1 style="margin-bottom:14px">Mais</h1>
-  ${vCategorias()}
   <div class="card"><h2>Exportar</h2><p class="small mut">Baixa uma planilha Excel com o mês atual, as contas, os lançamentos, a projeção de 12 meses e os projetos.</p>
     <button class="btn full" data-a="excel">Baixar planilha Excel (.xlsx)</button></div>
   <div class="card"><h2>Conta</h2>
@@ -699,76 +714,130 @@ function ligarFormaPicker(m, p, aoMudar){
 }
 function opcoesCartao(sel){ return S.cart.filter(c=>c.ativo||c.id===sel).map(c=>`<option value="${c.id}" ${sel===c.id?'selected':''}>${esc(c.nome)} (fecha ${c.dia_fechamento} · vence ${c.dia_vencimento})</option>`).join(''); }
 
+function bancosReserva(){ return [...new Set([...BANCOS_PAG, ...S.res.map(r=>r.banco)])]; }
+function bancoPicker(id, sel){ return `<div class="cats" id="${id}">${bancosReserva().map(b=>`<button type="button" class="cat ${sel===b?'on':''}" data-v="${esc(b)}"><i style="background:${corBanco(b)}"></i>${esc(b)}</button>`).join('')}</div>`; }
+function ligarBancoPicker(m,id,sel){ let v=sel||null; m.querySelector('#'+id).onclick=e=>{ const b=e.target.closest('[data-v]'); if(!b) return; v=b.dataset.v; m.querySelectorAll('#'+id+' .cat').forEach(x=>x.classList.toggle('on',x===b)); }; return ()=>v; }
+
 function formLanc(l={}){
-  const novo=!l.id, tipo=l.tipo||'despesa';
+  const novo=!l.id; let t=l.tipo||'despesa';
   const forma0 = l.forma || (l.cartao_id?'Crédito':'Pix');
-  const m = modal(`<div class="row"><h1 class="sp">${novo?'Adicionar':'Editar lançamento'}</h1><button class="mbtn" data-close>✕</button></div>
-    <div class="seg" style="margin-top:12px" id="fTipo"><button type="button" data-v="despesa" class="${tipo==='despesa'?'on':''}">Saída / gasto</button><button type="button" data-v="receita" class="${tipo==='receita'?'on':''}">Entrada / extra</button></div>
-    <label>Descrição</label><input class="inp" id="fDesc" value="${esc(l.descricao||'')}" placeholder="ex: mercado, venda de skin, serviço">
+  const m = modal(`<div class="row"><h1 class="sp">${novo?'Adicionar':'Editar'}</h1><button class="mbtn" data-close>✕</button></div>
+    <div class="seg tipo3" style="margin-top:12px" id="fTipo">
+      <button type="button" data-v="despesa" class="${t==='despesa'?'on':''}">− Saída</button>
+      <button type="button" data-v="receita" class="${t==='receita'?'on':''}">+ Entrada</button>
+      ${novo?`<button type="button" data-v="reserva" class="${t==='reserva'?'on':''}">→ Reserva</button>`:''}</div>
     <div class="two-col"><div><label id="fValL">Valor (R$)</label><input class="inp" id="fVal" inputmode="decimal" value="${l.valor!=null?String(l.valor).replace('.',','):''}" placeholder="0,00"></div>
-    <div><label>Data</label><input class="inp" type="date" id="fData" value="${l.data||(idxOf(todayISO())===S.month?todayISO():dateOfIdx(S.month))}"></div></div>
-    <label>Categoria (legenda)</label>${catPicker('fCat', l.categoria)}
-    ${formaPicker('f', forma0, l.banco)}
-    ${novo?`<label>Repete?</label><select class="inp" id="fRep"><option value="nao">Não, só uma vez</option>${Object.entries(FREQ).map(([k,[t]])=>`<option value="${k}">${t}</option>`).join('')}</select>`:''}
-    <div id="fCartBox" style="display:none">
-      ${S.cart.length?`<label>Cartão</label><select class="inp" id="fCart">${opcoesCartao(l.cartao_id)}</select>`:'<p class="small warn" style="margin-top:10px">Nenhum cartão cadastrado. Cadastre em Menu → Cartões para a compra cair na fatura certa.</p>'}
-      ${novo&&S.cart.length?`<div class="two-col"><div><label>Parcelas</label><input class="inp" id="fParc" type="number" min="1" max="48" value="1"></div><div><label>&nbsp;</label><div class="small mut" id="fParcInfo" style="padding-top:12px"></div></div></div>`:''}
-      <p class="small mut" id="fFatInfo" style="margin:8px 0 0"></p>
-    </div>
-    <label style="display:flex;gap:8px;align-items:center;color:var(--txt)" id="fPagoBox"><input type="checkbox" id="fPago" ${l.pago!==false?'checked':''}> <span id="fPagoT">${tipo==='receita'?'Já recebi':'Já paguei'}</span></label>
+    <div><label id="fDataL">Data</label><input class="inp" type="date" id="fData" value="${l.data||(idxOf(todayISO())===S.month?todayISO():dateOfIdx(S.month))}"></div></div>
+    <label>Descrição <span class="small">(opcional)</span></label><input class="inp" id="fDesc" value="${esc(l.descricao||'')}" placeholder="ex: lanche, iFood, corte de cabelo">
+    <div id="fResBox" style="display:none"><label>Guardar em qual banco?</label>${bancoPicker('fResB', null)}</div>
+    <div id="fFormaBox">${formaPicker('f', forma0, l.banco)}
+      <div id="fCartBox" style="display:none">
+        ${S.cart.length?`<label>Cartão</label><select class="inp" id="fCart">${opcoesCartao(l.cartao_id)}</select>`:'<p class="small warn" style="margin-top:10px">Nenhum cartão cadastrado. Cadastre em Menu → Cartões.</p>'}
+      </div></div>
+    ${novo?`<label>Acontece</label>
+    <div class="seg" id="fModo"><button type="button" data-v="uma" class="on">Uma vez</button><button type="button" data-v="repete">Repete</button><button type="button" data-v="parc" id="fModoParc">Parcelado</button></div>
+    <div id="fRepBox" style="display:none"><label>Frequência</label><select class="inp" id="fRep">${Object.entries(FREQ).map(([k,[tt]])=>`<option value="${k}">${tt}</option>`).join('')}</select>
+      <label>Até quando? <span class="small">(opcional)</span></label><input class="inp" type="month" id="fAte"></div>
+    <div id="fParcBox" style="display:none"><div class="two-col"><div><label>Estou na parcela</label><input class="inp" id="fPI" type="number" min="1" value="1"></div>
+      <div><label>Total de parcelas</label><input class="inp" id="fTot" type="number" min="1" placeholder="ex: 60"></div></div>
+      <label id="fTotalBox" style="display:none;gap:8px;align-items:center;color:var(--txt)"><input type="checkbox" id="fEhTotal"> O valor acima é o total da compra (dividir pelas parcelas)</label></div>`:''}
+    <p class="small mut" id="fInfo" style="margin:10px 0 0"></p>
+    <label style="display:flex;gap:8px;align-items:center;color:var(--txt)" id="fPagoBox"><input type="checkbox" id="fPago" ${l.pago!==false?'checked':''}> <span id="fPagoT">Já paguei</span></label>
     <div class="row" style="margin-top:16px">${novo?'':'<button class="btn red" id="fDel">Excluir</button>'}<span class="sp"></span><button class="btn" id="fSave">Salvar</button></div>`);
-  let t=tipo; const getCat=ligarCatPicker(m,'fCat',l.categoria);
-  const $m=s=>m.querySelector(s);
-  const atualiza=()=>{
-    const cred=$m('#fForma').value==='Crédito'; $m('#fCartBox').style.display=cred?'block':'none';
-    const rep=$m('#fRep')?.value||'nao', np=parseInt($m('#fParc')?.value)||1;
-    $m('#fPagoBox').style.display=(cred||rep!=='nao')?'none':'flex';
-    $m('#fValL').textContent = cred&&np>1 ? 'Valor TOTAL da compra (R$)' : rep!=='nao' ? 'Valor por vez (R$)' : 'Valor (R$)';
-    if($m('#fParcInfo')) $m('#fParcInfo').textContent = np>1 ? `${np}x de ${brl(num($m('#fVal').value)/np)}` : '';
-    const c=cred && $m('#fCart') && cartao($m('#fCart').value);
-    $m('#fFatInfo').innerHTML = c && $m('#fData').value ? `Cai na fatura de <b>${labelIdx(mesFaturaDaCompra(c,$m('#fData').value))}</b> (vence ${fmtDia(vencFatura(c,mesFaturaDaCompra(c,$m('#fData').value)))})${np>1?`, última em ${labelIdx(mesFaturaDaCompra(c,$m('#fData').value)+np-1)}`:''}.` : '';
-  };
+  const $m=s=>m.querySelector(s); let modo='uma';
+  const getResB=ligarBancoPicker(m,'fResB',null);
   const getForma=ligarFormaPicker(m,'f',()=>atualiza());
-  ['#fRep','#fParc','#fVal','#fData','#fCart'].forEach(s=>{ const el=$m(s); if(el){ el.addEventListener('input',atualiza); el.addEventListener('change',atualiza); } });
+  const atualiza=()=>{
+    const res=t==='reserva', cred=!res && $m('#fForma').value==='Crédito', c=cred && $m('#fCart') && cartao($m('#fCart').value);
+    $m('#fResBox').style.display=res?'block':'none'; $m('#fFormaBox').style.display=res?'none':'block';
+    $m('#fCartBox').style.display=cred?'block':'none';
+    if($m('#fModoParc')) $m('#fModoParc').style.display=res?'none':''; if(res&&modo==='parc'){ modo='uma'; marcaModo(); }
+    $m('#fRepBox') && ($m('#fRepBox').style.display=modo==='repete'?'block':'none');
+    $m('#fParcBox') && ($m('#fParcBox').style.display=modo==='parc'?'block':'none');
+    $m('#fTotalBox') && ($m('#fTotalBox').style.display=modo==='parc'?'flex':'none');
+    $m('#fPagoBox').style.display=(cred||res||modo!=='uma')?'none':'flex';
+    $m('#fPagoT').textContent=t==='receita'?'Já recebi':'Já paguei';
+    const ehTot=$m('#fEhTotal')?.checked, pi=parseInt($m('#fPI')?.value)||1, tot=parseInt($m('#fTot')?.value)||0, v=num($m('#fVal').value);
+    $m('#fValL').textContent = modo==='parc' ? (ehTot?'Valor total (R$)':'Valor da parcela (R$)') : modo==='repete' ? 'Valor por vez (R$)' : 'Valor (R$)';
+    $m('#fDataL').textContent = modo==='parc' ? (cred?'Data da compra':'Vencimento desta parcela') : modo==='repete' ? 'Primeira data' : 'Data';
+    const data=$m('#fData').value; let info='';
+    if (modo==='parc' && tot){ const base = c&&data ? mesFaturaDaCompra(c,data) : data ? idxOf(data) : S.month; const fim = base + (tot-pi);
+      info = `${tot-pi>0?`Faltam <b>${tot-pi}</b> parcelas depois desta`:'É a última parcela'} · última em <b>${labelIdx(fim)}</b>${ehTot&&tot?` · ${tot}x de ${brl(v/tot)}`:''}${c?` · cai nas faturas do ${esc(c.nome)}`:''}.`; }
+    else if (c && data) info = `Cai na fatura de <b>${labelIdx(mesFaturaDaCompra(c,data))}</b> (vence ${fmtDia(vencFatura(c,mesFaturaDaCompra(c,data)))}).`;
+    else if (res) info = 'O valor vai para o saldo do banco escolhido (aba Guardado) e conta como reserva no mês.';
+    $m('#fInfo').innerHTML=info;
+  };
+  const marcaModo=()=>m.querySelectorAll('#fModo button').forEach(x=>x.classList.toggle('on',x.dataset.v===modo));
+  $m('#fModo')?.addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b) return; modo=b.dataset.v; marcaModo(); atualiza(); });
+  $m('#fTipo').onclick=e=>{ const b=e.target.closest('button'); if(!b) return; t=b.dataset.v; m.querySelectorAll('#fTipo button').forEach(x=>x.classList.toggle('on',x===b)); atualiza(); };
+  ['#fVal','#fData','#fCart','#fPI','#fTot','#fEhTotal','#fRep'].forEach(s=>{ const el=$m(s); if(el){ el.addEventListener('input',atualiza); el.addEventListener('change',atualiza); } });
   atualiza();
-  $m('#fTipo').onclick=e=>{ const b=e.target.closest('button'); if(!b) return; t=b.dataset.v; m.querySelectorAll('#fTipo button').forEach(x=>x.classList.toggle('on',x===b)); $m('#fPagoT').textContent=t==='receita'?'Já recebi':'Já paguei'; };
   $m('[data-close]').onclick=()=>fecharModal();
   $m('#fSave').onclick=async()=>{
-    const {forma, banco}=getForma(), cred=forma==='Crédito', cid=cred&&$m('#fCart')?$m('#fCart').value:null, c=cid&&cartao(cid);
-    const data=$m('#fData').value, desc=$m('#fDesc').value.trim(), valor=num($m('#fVal').value), cat=getCat();
-    const rep=$m('#fRep')?.value||'nao', np=Math.max(1,parseInt($m('#fParc')?.value)||1);
-    if(!desc||!valor||!data) return toast('Preencha descrição, valor e data');
+    const data=$m('#fData').value, descricao=$m('#fDesc').value.trim()||null, valor=num($m('#fVal').value);
+    if(!valor) return toast('Informe o valor'); if(!data) return toast('Informe a data');
+    const d=parseDate(data);
     try{
-      if (novo && c && np>1){
-        S.rec.push(N(await DB.insert('recorrencias',{tipo:t, natureza:'parcelado', frequencia:'mensal', descricao:desc, categoria:cat, valor:r2(valor/np), regra_dia:'dia_fixo', dia:null,
-          inicio:dateOfIdx(mesFaturaDaCompra(c,data)), fim:null, parcela_inicial:1, total_parcelas:np, cartao_id:cid, forma:'Crédito', observacao:`Compra de ${brl(valor)} em ${data.split('-').reverse().join('/')}`, ativo:true})));
-      } else if (novo && rep!=='nao'){
-        const d=parseDate(data);
-        S.rec.push(N(await DB.insert('recorrencias',{tipo:t, natureza:'fixo', frequencia:rep, descricao:desc, categoria:cat, valor, regra_dia:'dia_fixo', dia:d.getDate(), dia_semana:d.getDay(),
-          inicio:dateOfIdx(c?mesFaturaDaCompra(c,data):idxOf(data)), fim:null, parcela_inicial:null, total_parcelas:null, cartao_id:cid, forma, banco, observacao:null, ativo:true})));
+      if (t==='reserva'){
+        const banco=getResB(); if(!banco) return toast('Escolha o banco da reserva');
+        if (modo==='repete'){
+          const ate=$m('#fAte').value;
+          S.rec.push(N(await DB.insert('recorrencias',{tipo:'reserva', natureza:'fixo', frequencia:$m('#fRep').value, descricao, valor, regra_dia:'dia_fixo', dia:d.getDate(), dia_semana:d.getDay(),
+            inicio:dateOfIdx(idxOf(data)), fim:ate?ate+'-01':null, banco, forma:null, cartao_id:null, ativo:true})));
+        } else {
+          const rs=await reservaDoBanco(banco);
+          S.rmov.push(N(await DB.insert('reservas_mov',{reserva_id:rs.id, tipo:'deposito', valor, data, nota:descricao})));
+        }
       } else {
-        const row={tipo:t, descricao:desc, valor, data, categoria:cat, forma, banco, cartao_id:cid, pago: c ? true : $m('#fPago').checked};
-        if(novo) S.lan.push(N(await DB.insert('lancamentos',row))); else Object.assign(l, N(await DB.update('lancamentos',l.id,row)));
+        const {forma, banco}=getForma(), cred=forma==='Crédito', cid=cred&&$m('#fCart')?$m('#fCart').value:null, c=cid&&cartao(cid);
+        if (novo && modo==='parc'){
+          const pi=Math.max(1,parseInt($m('#fPI').value)||1), tot=parseInt($m('#fTot').value);
+          if(!tot || tot<pi) return toast('Informe o total de parcelas');
+          const vp = $m('#fEhTotal').checked ? r2(valor/tot) : valor;
+          S.rec.push(N(await DB.insert('recorrencias',{tipo:t, natureza:'parcelado', frequencia:'mensal', descricao, valor:vp, regra_dia:'dia_fixo', dia:c?null:d.getDate(),
+            inicio:dateOfIdx(c?mesFaturaDaCompra(c,data):idxOf(data)), fim:null, parcela_inicial:pi, total_parcelas:tot, cartao_id:cid, forma, banco, ativo:true})));
+        } else if (novo && modo==='repete'){
+          const ate=$m('#fAte').value;
+          S.rec.push(N(await DB.insert('recorrencias',{tipo:t, natureza:'fixo', frequencia:$m('#fRep').value, descricao, valor, regra_dia:'dia_fixo', dia:d.getDate(), dia_semana:d.getDay(),
+            inicio:dateOfIdx(c?mesFaturaDaCompra(c,data):idxOf(data)), fim:ate?ate+'-01':null, cartao_id:cid, forma, banco, ativo:true})));
+        } else {
+          const row={tipo:t, descricao, valor, data, forma, banco, cartao_id:cid, pago: c ? true : $m('#fPago').checked};
+          if(novo) S.lan.push(N(await DB.insert('lancamentos',row))); else Object.assign(l, N(await DB.update('lancamentos',l.id,row)));
+        }
       }
       fecharModal(); render(); toast('Salvo ✓');
     }catch(e){erro(e);}
   };
   $m('#fDel')?.addEventListener('click',async()=>{ if(!confirm('Excluir este lançamento?')) return;
     try{ await DB.remove('lancamentos',l.id); S.lan=S.lan.filter(x=>x.id!==l.id); fecharModal(); render(); }catch(e){erro(e);} });
-  if(novo) setTimeout(()=>$m('#fDesc').focus(),50);
+  if(novo) setTimeout(()=>$m('#fVal').focus(),50);
+}
+
+function formMovEdit(x){
+  const rs=resDe(x.reserva_id);
+  const m = modal(`<div class="row"><h1 class="sp">${x.valor>=0?'Reserva':'Retirada'} · ${esc(rs?rs.banco:'')}</h1><button class="mbtn" data-close>✕</button></div>
+    <div class="two-col"><div><label>Valor (R$)</label><input class="inp" id="xV" inputmode="decimal" value="${String(Math.abs(x.valor)).replace('.',',')}"></div>
+    <div><label>Data</label><input class="inp" type="date" id="xD" value="${x.data}"></div></div>
+    <label>Descrição (opcional)</label><input class="inp" id="xN" value="${esc(x.nota||'')}">
+    <div class="row" style="margin-top:16px"><button class="btn red" id="xDel">Excluir</button><span class="sp"></span><button class="btn" id="xOk">Salvar</button></div>`);
+  m.querySelector('[data-close]').onclick=()=>fecharModal();
+  m.querySelector('#xOk').onclick=async()=>{ const v=num(m.querySelector('#xV').value); if(!v) return toast('Informe o valor');
+    try{ Object.assign(x, N(await DB.update('reservas_mov',x.id,{valor:x.valor>=0?v:-v, data:m.querySelector('#xD').value, nota:m.querySelector('#xN').value.trim()||null}))); fecharModal(); render(); }catch(e){erro(e);} };
+  m.querySelector('#xDel').onclick=async()=>{ if(!confirm('Excluir esta movimentação? O saldo do banco volta ao que era.')) return;
+    try{ await DB.remove('reservas_mov',x.id); S.rmov=S.rmov.filter(y=>y.id!==x.id); fecharModal(); render(); }catch(e){erro(e);} };
 }
 
 function formRec(r={}){
   const novo=!r.id; const tipo=r.tipo||'despesa', nat=r.natureza||'fixo', freq=r.frequencia||'mensal';
   const m = modal(`<div class="row"><h1 class="sp">${novo?'Nova conta':'Editar conta'}</h1><button class="mbtn" data-close>✕</button></div>
-    <div class="seg" style="margin-top:12px" id="rTipo"><button type="button" data-v="despesa" class="${tipo==='despesa'?'on':''}">Saída</button><button type="button" data-v="receita" class="${tipo==='receita'?'on':''}">Entrada</button></div>
+    <div class="seg tipo3" style="margin-top:12px" id="rTipo"><button type="button" data-v="despesa" class="${tipo==='despesa'?'on':''}">− Saída</button><button type="button" data-v="receita" class="${tipo==='receita'?'on':''}">+ Entrada</button><button type="button" data-v="reserva" class="${tipo==='reserva'?'on':''}">→ Reserva</button></div>
     <div class="seg" style="margin-top:8px" id="rNat"><button type="button" data-v="fixo" class="${nat==='fixo'?'on':''}">Recorrente</button><button type="button" data-v="parcelado" class="${nat==='parcelado'?'on':''}">Parcelada</button></div>
-    <label>Descrição</label><input class="inp" id="rDesc" value="${esc(r.descricao||'')}" placeholder="ex: consórcio moto, salário, internet">
+    <label>Descrição <span class="small">(opcional)</span></label><input class="inp" id="rDesc" value="${esc(r.descricao||'')}" placeholder="ex: consórcio moto, salário, internet">
     <div class="two-col"><div><label id="rValL">Valor (R$)</label><input class="inp" id="rVal" inputmode="decimal" value="${r.valor!=null?String(r.valor).replace('.',','):''}" placeholder="0,00"></div>
     <div><label>Frequência</label><select class="inp" id="rFreq">${Object.entries(FREQ).map(([k,[t]])=>`<option value="${k}" ${freq===k?'selected':''}>${t}</option>`).join('')}</select></div></div>
-    <label>Categoria (legenda)</label>${catPicker('rCat', r.categoria)}
-    ${formaPicker('r', r.forma || (r.cartao_id?'Crédito':(tipo==='receita'?'Pix':'Pix')), r.banco)}
-    <div id="rCartBox" style="display:none">${S.cart.length?`<label>Qual cartão?</label><select class="inp" id="rCart">${opcoesCartao(r.cartao_id)}</select>`:'<p class="small warn" style="margin-top:8px">Nenhum cartão cadastrado (Menu → Cartões).</p><input type="hidden" id="rCart" value="">'}</div>
+    <div id="rResBox" style="display:none"><label>Guardar em qual banco?</label>${bancoPicker('rResB', r.banco)}</div>
+    <div id="rFormaBox">${formaPicker('r', r.forma || (r.cartao_id?'Crédito':(tipo==='receita'?'Pix':'Pix')), r.banco)}
+    <div id="rCartBox" style="display:none">${S.cart.length?`<label>Qual cartão?</label><select class="inp" id="rCart">${opcoesCartao(r.cartao_id)}</select>`:'<p class="small warn" style="margin-top:8px">Nenhum cartão cadastrado (Menu → Cartões).</p><input type="hidden" id="rCart" value="">'}</div></div>
     <div id="rVencBox"><div class="two-col"><div><label>Vencimento</label><select class="inp" id="rRegra"><option value="dia_fixo" ${r.regra_dia!=='dia_util'?'selected':''}>Dia do mês</option><option value="dia_util" ${r.regra_dia==='dia_util'?'selected':''}>Nº dia útil</option></select></div>
     <div id="rDiaBox"><label>Dia</label><input class="inp" id="rDia" type="number" min="1" max="31" value="${r.dia??''}" placeholder="ex: 10"></div>
     <div id="rSemBox" style="display:none"><label>Dia da semana</label><select class="inp" id="rSem">${DSEM.map((d,i)=>`<option value="${i}" ${(r.dia_semana??1)===i?'selected':''}>${d}</option>`).join('')}</select></div></div></div>
@@ -783,9 +852,11 @@ function formRec(r={}){
     <label style="display:flex;gap:8px;align-items:center;color:var(--txt)"><input type="checkbox" id="rAtivo" ${r.ativo!==false?'checked':''}> Ativa</label>
     <div class="row" style="margin-top:16px">${novo?'':'<button class="btn red" id="rDel">Excluir</button>'}<span class="sp"></span><button class="btn" id="rSave">Salvar</button></div>
     ${novo?'':`<div class="row" style="margin-top:10px">${nat==='parcelado'?'<button class="btn sec" style="flex:1" id="rAnt">Antecipar parcelas</button>':''}<button class="btn sec" style="flex:1" id="rNV">Novo valor a partir de ${shortIdx(S.month)}</button></div>`}`);
-  let t=tipo, n=nat; const getCat=ligarCatPicker(m,'rCat',r.categoria); const $m=s=>m.querySelector(s);
+  let t=tipo, n=nat; const $m=s=>m.querySelector(s); const getResB=ligarBancoPicker(m,'rResB',r.banco);
   const atualiza=()=>{
-    const cred=$m('#rForma').value==='Crédito'; $m('#rCartBox').style.display=cred?'block':'none';
+    const res=t==='reserva'; $m('#rResBox').style.display=res?'block':'none'; $m('#rFormaBox').style.display=res?'none':'block';
+    if(res && n==='parcelado'){ n='fixo'; m.querySelectorAll('#rNat button').forEach(x=>x.classList.toggle('on',x.dataset.v==='fixo')); $m('#rParc').style.display='none'; }
+    const cred=!res && $m('#rForma').value==='Crédito'; $m('#rCartBox').style.display=cred?'block':'none';
     const fr=$m('#rFreq').value, cid=cred?$m('#rCart').value:'', c=cid&&cartao(cid);
     $m('#rVencBox').style.display = c ? 'none' : 'block';
     $m('#rDiaBox').style.display = fr==='semanal'?'none':'block'; $m('#rSemBox').style.display = fr==='semanal'?'block':'none';
@@ -801,15 +872,16 @@ function formRec(r={}){
   $m('#rAnt')?.addEventListener('click',()=>{fecharModal();formAntecipar(r);});
   $m('#rNV')?.addEventListener('click',()=>{fecharModal();formNovoValor(r);});
   const seg=(id,cb)=>$m(id).onclick=e=>{const b=e.target.closest('button'); if(!b) return; m.querySelectorAll(id+' button').forEach(x=>x.classList.toggle('on',x===b)); cb(b.dataset.v);};
-  seg('#rTipo',v=>t=v); seg('#rNat',v=>{n=v; $m('#rParc').style.display=v==='parcelado'?'block':'none'; atualiza();});
+  seg('#rTipo',v=>{t=v; atualiza();}); seg('#rNat',v=>{n=v; $m('#rParc').style.display=v==='parcelado'?'block':'none'; atualiza();});
   atualiza();
   $m('#rSave').onclick=async()=>{
-    const ini=$m('#rIni').value, fim=$m('#rFim').value, pi=parseInt($m('#rPI').value), tot=parseInt($m('#rTot').value), dia=parseInt($m('#rDia').value), {forma, banco}=getForma(), cid=forma==='Crédito'?($m('#rCart').value||null):null;
-    const row={tipo:t, natureza:n, frequencia:$m('#rFreq').value, descricao:$m('#rDesc').value.trim(), valor:num($m('#rVal').value), categoria:getCat(),
+    const ini=$m('#rIni').value, fim=$m('#rFim').value, pi=parseInt($m('#rPI').value), tot=parseInt($m('#rTot').value), dia=parseInt($m('#rDia').value); let {forma, banco}=getForma(); let cid=forma==='Crédito'?($m('#rCart').value||null):null;
+    if (t==='reserva'){ banco=getResB(); forma=null; cid=null; if(!banco) return toast('Escolha o banco da reserva'); }
+    const row={tipo:t, natureza:n, frequencia:$m('#rFreq').value, descricao:$m('#rDesc').value.trim()||null, valor:num($m('#rVal').value),
       regra_dia:$m('#rRegra').value, dia:isNaN(dia)?null:dia, dia_semana:parseInt($m('#rSem').value), cartao_id:cid, forma, banco, inicio:ini?ini+'-01':null,
       fim:fim?fim+'-01':null, parcela_inicial:n==='parcelado'&&!isNaN(pi)?pi:null, total_parcelas:n==='parcelado'&&!isNaN(tot)?tot:null,
       observacao:$m('#rObs').value.trim()||null, ativo:$m('#rAtivo').checked};
-    if(!row.descricao||!row.inicio) return toast('Preencha descrição e mês de início');
+    if(!row.inicio) return toast('Preencha o mês de início');
     if(!row.valor) return toast('Informe o valor');
     if(row.total_parcelas && !row.fim) row.parcela_inicial ||= 1;
     try{ if(novo) S.rec.push(N(await DB.insert('recorrencias',row))); else Object.assign(r, N(await DB.update('recorrencias',r.id,row)));
@@ -820,8 +892,8 @@ function formRec(r={}){
 
 function abrirItemRec(id){
   const r=S.rec.find(x=>x.id===id), M=S.month, i=itensBase(M).find(x=>x.k==='rec'&&x.id===id); if(!i || i.cart) return formRec(r);
-  const ver = r.tipo==='receita'?'recebido':'pago';
-  const m = modal(`<div class="row"><h1 class="sp">${esc(r.descricao)}</h1><button class="mbtn" data-close>✕</button></div>
+  const ver = r.tipo==='receita'?'recebido':r.tipo==='reserva'?'guardado':'pago';
+  const m = modal(`<div class="row"><h1 class="sp">${esc(rotulo(r.tipo,r.descricao))}</h1><button class="mbtn" data-close>✕</button></div>
     <p class="mut small">${labelIdx(M)}${i.data?` · vence ${fmtDia(i.data)}`:''}${i.parc&&i.parc.n&&i.parc.total?` · parcela ${i.parc.n}/${i.parc.total}`:''}</p>
     <label>Valor neste mês (R$)</label><input class="inp" id="pVal" inputmode="decimal" value="${String(i.valor).replace('.',',')}">
     <p class="small mut">Mude aqui se este mês veio diferente (só afeta este mês).</p>
@@ -835,9 +907,10 @@ function abrirItemRec(id){
   m.querySelector('#pEdit').onclick=()=>{fecharModal();formRec(r);};
   m.querySelector('#pAnt')?.addEventListener('click',()=>{fecharModal();formAntecipar(r);});
   m.querySelector('#pNV').onclick=()=>{fecharModal();formNovoValor(r);};
-  m.querySelector('#pDel').onclick=async()=>{ if(!confirm(`Excluir "${r.descricao}" de todos os meses?`)) return;
+  m.querySelector('#pDel').onclick=async()=>{ if(!confirm(`Excluir "${rotulo(r.tipo,r.descricao)}" de todos os meses?`)) return;
     try{ await DB.remove('recorrencias',r.id); S.rec=S.rec.filter(x=>x.id!==r.id); S.pag=S.pag.filter(x=>x.recorrencia_id!==r.id); fecharModal(); render(); toast('Excluída'); }catch(e){erro(e);} };
   m.querySelector('#pOk').onclick=async()=>{ const v=num(m.querySelector('#pVal').value);
+    if (r.tipo==='reserva' && !i.p){ fecharModal(); return toggle('rec', r.id); }
     try{ if(i.p) Object.assign(i.p, N(await DB.update('pagamentos',i.p.id,{valor:v})));
          else S.pag.push(N(await DB.insert('pagamentos',{recorrencia_id:r.id, mes:dateOfIdx(M), valor:v, pago_em:todayISO()})));
          fecharModal(); render(); }catch(e){erro(e);} };
@@ -851,7 +924,7 @@ function formAntecipar(r){
   const st=passo(r), base=Math.max(M, idxOf(r.inicio)), disp=Math.floor((e-base)/st); // parcelas depois do mês atual
   if (disp<1) return toast('Não há parcelas futuras para antecipar');
   const m = modal(`<div class="row"><h1 class="sp">Antecipar parcelas</h1><button class="mbtn" data-close>✕</button></div>
-    <p class="mut small">${esc(r.descricao)} · ${brl(r.valor)}/mês · hoje termina em <b>${shortIdx(e)}</b> · ${disp} parcela(s) depois de ${shortIdx(base)}</p>
+    <p class="mut small">${esc(rotulo(r.tipo,r.descricao))} · ${brl(r.valor)}/mês · hoje termina em <b>${shortIdx(e)}</b> · ${disp} parcela(s) depois de ${shortIdx(base)}</p>
     <div class="two-col"><div><label>Quantas parcelas</label><input class="inp" id="aN" type="number" min="1" max="${disp}" value="1"></div>
     <div><label>Valor pago (R$)</label><input class="inp" id="aV" inputmode="decimal" value="${String(r.valor).replace('.',',')}"></div></div>
     <p class="small mut" style="margin:6px 0 0">Se teve desconto, coloque o valor que realmente pagou.</p>
@@ -868,7 +941,7 @@ function formAntecipar(r){
     const obs=`Antecipou ${n} parcela(s) em ${d.split('-').reverse().join('/')} (${brl(v)})`;
     try{
       Object.assign(r, N(await DB.update('recorrencias', r.id, {fim:dateOfIdx(e-n*st), observacao: r.observacao ? r.observacao+' · '+obs : obs})));
-      if (m.querySelector('#aL').checked) S.lan.push(N(await DB.insert('lancamentos',{tipo:'despesa', descricao:`Antecipação: ${r.descricao} (${n}x)`, categoria:r.categoria, valor:v, data:d, forma:'Pix', pago:true})));
+      if (m.querySelector('#aL').checked) S.lan.push(N(await DB.insert('lancamentos',{tipo:'despesa', descricao:`Antecipação: ${rotulo(r.tipo,r.descricao)} (${n}x)`, categoria:r.categoria, valor:v, data:d, forma:'Pix', pago:true})));
       fecharModal(); render(); toast('Antecipação registrada ✓');
     }catch(err){erro(err);}
   };
@@ -878,7 +951,7 @@ function formAntecipar(r){
 function formNovoValor(r){
   const M=Math.max(S.month, idxOf(r.inicio));
   const m = modal(`<div class="row"><h1 class="sp">Novo valor</h1><button class="mbtn" data-close>✕</button></div>
-    <p class="mut small">${esc(r.descricao)} · valor atual ${brl(r.valor)}</p>
+    <p class="mut small">${esc(rotulo(r.tipo,r.descricao))} · valor atual ${brl(r.valor)}</p>
     <label>Novo valor por mês (R$)</label><input class="inp" id="nV" inputmode="decimal" value="${String(r.valor).replace('.',',')}">
     <label>Vale a partir de</label><input class="inp" type="month" id="nM" value="${monthInputOfIdx(M)}">
     <p class="small mut">Os meses anteriores continuam com o valor antigo.</p>
@@ -910,7 +983,15 @@ async function toggle(k,id){
     else if(k==='fat'){ const f=itensMes(M).find(i=>i.k==='fat'&&i.id===id);
       if(f.fp){ await DB.remove('faturas_pagas',f.fp.id); S.fat=S.fat.filter(x=>x.id!==f.fp.id); }
       else S.fat.push(N(await DB.insert('faturas_pagas',{cartao_id:id, mes:dateOfIdx(M), valor:f.soma, pago_em:todayISO()}))); }
-    else { const p=S.pag.find(x=>x.recorrencia_id===id && idxOf(x.mes)===M);
+    else { const p=S.pag.find(x=>x.recorrencia_id===id && idxOf(x.mes)===M), rr=S.rec.find(x=>x.id===id), nota=`rec:${id}:${monthInputOfIdx(M)}`;
+      if (rr.tipo==='reserva'){
+        if(p){ await DB.remove('pagamentos',p.id); S.pag=S.pag.filter(x=>x.id!==p.id);
+          for(const mv of S.rmov.filter(x=>x.nota===nota)){ await DB.remove('reservas_mov',mv.id); S.rmov=S.rmov.filter(x=>x.id!==mv.id); } }
+        else { const i=itensBase(M).find(x=>x.k==='rec'&&x.id===id), v=i?i.valor:rr.valor, rs=await reservaDoBanco(rr.banco||'Reserva');
+          S.pag.push(N(await DB.insert('pagamentos',{recorrencia_id:id, mes:dateOfIdx(M), valor:v, pago_em:todayISO()})));
+          S.rmov.push(N(await DB.insert('reservas_mov',{reserva_id:rs.id, tipo:'deposito', valor:v, data:todayISO(), nota}))); }
+        return render();
+      }
       if(p){ await DB.remove('pagamentos',p.id); S.pag=S.pag.filter(x=>x.id!==p.id); }
       else { const i=itensBase(M).find(x=>x.k==='rec'&&x.id===id); S.pag.push(N(await DB.insert('pagamentos',{recorrencia_id:id, mes:dateOfIdx(M), valor:i?i.valor:S.rec.find(x=>x.id===id).valor, pago_em:todayISO()}))); } }
     render();
@@ -990,8 +1071,8 @@ document.addEventListener('click', async e=>{
   if (a==='editar-res') return formReserva(S.res.find(x=>x.id===id));
   if (a==='mov-res') return formMovRes(id, el.dataset.t);
   if (a==='voltar') return voltar();
-  if (a==='editar-item'){ e.stopPropagation(); return k==='lan'?formLanc(S.lan.find(x=>x.id===id)):k==='fat'?abrirFatura(id):formRec(S.rec.find(x=>x.id===id)); }
-  if (a==='abrir') return k==='lan'?formLanc(S.lan.find(x=>x.id===id)):k==='fat'?abrirFatura(id):abrirItemRec(id);
+  if (a==='editar-item'){ e.stopPropagation(); return k==='lan'?formLanc(S.lan.find(x=>x.id===id)):k==='fat'?abrirFatura(id):k==='mov'?formMovEdit(S.rmov.find(x=>x.id===id)):formRec(S.rec.find(x=>x.id===id)); }
+  if (a==='abrir') return k==='lan'?formLanc(S.lan.find(x=>x.id===id)):k==='fat'?abrirFatura(id):k==='mov'?formMovEdit(S.rmov.find(x=>x.id===id)):abrirItemRec(id);
   if (a==='editar-rec') return formRec(S.rec.find(x=>x.id===id));
   if (a==='nova-rec') return formRec();
   if (a==='nova-meta') return formMeta();

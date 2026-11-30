@@ -149,3 +149,9 @@ alter table public.lancamentos add column if not exists cartao_id uuid reference
 alter table public.recorrencias add column if not exists forma text;
 alter table public.recorrencias add column if not exists banco text;
 alter table public.lancamentos add column if not exists banco text;
+
+-- Tipo "reserva" e descrição opcional
+alter table public.recorrencias drop constraint if exists recorrencias_tipo_check;
+alter table public.recorrencias add constraint recorrencias_tipo_check check (tipo in ('receita','despesa','reserva'));
+alter table public.recorrencias alter column descricao drop not null;
+alter table public.lancamentos alter column descricao drop not null;
