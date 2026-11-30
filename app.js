@@ -220,7 +220,7 @@ function linhaItem(i, comCheck=true){
   const sinal = i.tipo==='receita' ? '+' : '−';
   const tags = [];
   if (i.parc){ if(i.parc.n && i.parc.total) tags.push(`<span class="tag p">${i.parc.n}/${i.parc.total}</span>`);
-               else if(i.parc.restantes!=null) tags.push(`<span class="tag p">${i.parc.restantes===0?'última':'faltam '+i.parc.restantes+' depois'}</span>`); }
+               else if(i.parc.restantes!=null) tags.push(`<span class="tag p">${i.parc.restantes===0?'última parcela':(i.parc.restantes+1)+' restantes · até '+shortIdx(i.parc.fim)}</span>`); }
   if (i.k==='lan') tags.push(`<span class="tag">avulso</span>`);
   const quando = i.data ? fmtDia(i.data) : 'sem dia';
   const estado = i.tipo==='receita' ? (i.pago?'recebido':'a receber') : (i.pago?'pago':'a pagar');
