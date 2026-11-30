@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Financeiro">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<title>Financeiro</title>
+<style>
+:root{
+  --bg:#0b0b0f; --card:#15151c; --card2:#1c1c25; --line:#2a2a36; --txt:#f2f2f5; --mut:#9a9aab;
+  --in:#22c55e; --out:#ef4444; --acc:#7c5cff; --warn:#f59e0b; --blue:#3b82f6;
+  --r:16px; --nav:64px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,sans-serif}
+body{padding-bottom:calc(var(--nav) + env(safe-area-inset-bottom) + 16px)}
+button,input,select,textarea{font:inherit;color:inherit}
+.wrap{max-width:1100px;margin:0 auto;padding:16px;padding-top:calc(12px + env(safe-area-inset-top))}
+h1{font-size:20px;margin:0}
+h2{font-size:15px;margin:0 0 10px;color:var(--mut);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.mut{color:var(--mut)} .in{color:var(--in)} .out{color:var(--out)} .warn{color:var(--warn)}
+.small{font-size:12.5px}
+.row{display:flex;align-items:center;gap:10px}
+.sp{flex:1}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin-bottom:14px}
+.grid{display:grid;gap:14px}
+@media(min-width:860px){.grid.two{grid-template-columns:1fr 1fr}.grid.three{grid-template-columns:repeat(3,1fr)}}
+.top{display:flex;align-items:center;gap:8px;margin-bottom:14px}
+.mbtn{background:var(--card2);border:1px solid var(--line);border-radius:12px;width:40px;height:40px;cursor:pointer;font-size:18px}
+.mname{flex:1;text-align:center;font-weight:700;font-size:17px}
+.hero .big{font-size:34px;font-weight:800;letter-spacing:-.02em;margin:4px 0 10px}
+.kpis{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.kpi{background:var(--card2);border-radius:12px;padding:10px 12px}
+.kpi b{display:block;font-size:17px}
+.bar{height:8px;background:var(--card2);border-radius:99px;overflow:hidden;margin-top:12px}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--in),var(--warn),var(--out))}
+.pbar{height:6px;background:var(--card2);border-radius:99px;overflow:hidden;margin-top:6px}
+.pbar i{display:block;height:100%;background:var(--acc)}
+.item{display:flex;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid var(--line);cursor:pointer}
+.item:last-child{border-bottom:0}
+.item .t{font-weight:600}
+.item .v{font-weight:700;white-space:nowrap;text-align:right}
+.chk{width:26px;height:26px;border-radius:8px;border:2px solid var(--line);display:grid;place-items:center;flex:none;cursor:pointer;background:none}
+.chk.on{background:var(--in);border-color:var(--in);color:#04120a;font-weight:900}
+.done .t,.done .v{opacity:.45;text-decoration:line-through}
+.tag{display:inline-block;font-size:11px;padding:2px 7px;border-radius:99px;background:var(--card2);color:var(--mut);margin-right:4px}
+.tag.p{background:#2a2147;color:#c4b5fd}
+.tag.w{background:#3a2a0b;color:#fcd34d}
+.btn{background:var(--acc);border:0;border-radius:12px;padding:11px 16px;font-weight:700;cursor:pointer;color:#fff}
+.btn.sec{background:var(--card2);border:1px solid var(--line);color:var(--txt)}
+.btn.red{background:#3b1416;color:#fca5a5;border:1px solid #5b1d20}
+.btn.full{width:100%}
+.btn:disabled{opacity:.5}
+.seg{display:flex;background:var(--card2);border-radius:12px;padding:3px;gap:3px}
+.seg button{flex:1;border:0;background:none;padding:8px;border-radius:9px;cursor:pointer;color:var(--mut);font-weight:600}
+.seg button.on{background:var(--card);color:var(--txt);box-shadow:0 0 0 1px var(--line)}
+nav.bn{position:fixed;left:0;right:0;bottom:0;height:calc(var(--nav) + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);background:#0f0f15ee;backdrop-filter:blur(12px);border-top:1px solid var(--line);display:flex;z-index:20}
+nav.bn button{flex:1;background:none;border:0;color:var(--mut);font-size:11px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
+nav.bn button span{font-size:20px}
+nav.bn button.on{color:var(--txt)}
+.fab{position:fixed;right:18px;bottom:calc(var(--nav) + env(safe-area-inset-bottom) + 16px);width:58px;height:58px;border-radius:20px;background:var(--acc);border:0;color:#fff;font-size:30px;box-shadow:0 10px 30px #7c5cff66;cursor:pointer;z-index:21}
+.modal{position:fixed;inset:0;background:#000a;display:flex;align-items:flex-end;justify-content:center;z-index:50}
+.sheet{background:var(--card);width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:22px 22px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom));border:1px solid var(--line)}
+@media(min-width:700px){.modal{align-items:center}.sheet{border-radius:22px}}
+label{display:block;font-size:12.5px;color:var(--mut);margin:12px 0 5px}
+.inp{width:100%;background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:11px 12px;outline:none}
+.inp:focus{border-color:var(--acc)}
+.two-col{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--nav) + 90px);background:#222230;border:1px solid var(--line);padding:10px 16px;border-radius:12px;z-index:99;max-width:90vw}
+.empty{text-align:center;color:var(--mut);padding:18px 6px}
+.chartbox{position:relative;height:230px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 12px;margin-top:10px;font-size:12.5px;color:var(--mut)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.center{min-height:80vh;display:grid;place-items:center}
+.auth{width:100%;max-width:380px}
+.banner{background:linear-gradient(135deg,#2a2147,#15151c);border:1px solid #3d3166}
+.demo{background:#3a2a0b;color:#fcd34d;text-align:center;font-size:12px;padding:5px;border-radius:10px;margin-bottom:10px}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="config.js"></script>
+<script src="lib/supabase.js"></script>
+<script src="lib/chart.umd.js"></script>
+<script src="lib/xlsx.full.min.js" defer></script>
+<script src="app.js"></script>
+</body>
+</html>
