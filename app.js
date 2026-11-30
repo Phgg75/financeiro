@@ -227,15 +227,21 @@ function linhaItem(i, comCheck=true){
   return `<div class="item ${i.pago?'done':''}" data-a="abrir" data-k="${i.k}" data-id="${i.id}">
     ${comCheck?`<button class="chk ${i.pago?'on':''}" data-a="toggle" data-k="${i.k}" data-id="${i.id}" aria-label="Marcar como ${i.tipo==='receita'?'recebido':'pago'}">${i.pago?'✓':''}</button>`:''}
     <div class="sp"><div class="t">${esc(i.desc)}</div><div class="small mut">${quando} · ${esc(i.cat)} · ${estado} ${tags.join('')}</div></div>
-    <div class="v ${i.tipo==='receita'?'in':'out'}">${sinal} ${brl(i.valor)}</div></div>`;
+    <div class="v ${i.tipo==='receita'?'in':'out'}">${sinal} ${brl(i.valor)}</div>
+    <button class="ed" data-a="editar-item" data-k="${i.k}" data-id="${i.id}" aria-label="Editar ou excluir">✎</button></div>`;
 }
 
 function vHome(){
   const M=S.month, t=totais(M), it=itensMes(M);
-  if (!S.rec.length && !S.lan.length) return seletorMes() + `
-    <div class="card banner"><h1>Bem-vindo 👋</h1><p class="mut">Seu controle ainda está vazio. Posso carregar os dados da sua anotação (salário, contas fixas, consórcio, celular, faturas e vendas) para você só ajustar.</p>
-    <button class="btn full" data-a="seed">Carregar meus dados iniciais</button>
-    <p class="small mut" style="margin-bottom:0">Ou comece do zero pelo botão + .</p></div>`;
+  if (!S.rec.length && !S.lan.length && !S.res.length) return seletorMes() + `
+    <div class="card banner"><h1>Vamos configurar 👋</h1><p class="mut">Siga os passos. Você pode voltar e mudar tudo depois.</p>
+    ${[['1','Seu salário','Receita fixa, no 5º dia útil','setup-salario'],
+       ['2','Contas fixas','Internet, academia, gasolina…','setup-fixa'],
+       ['3','Parcelas e faturas','Consórcio, celular, cartões…','setup-parc'],
+       ['4','Dinheiro guardado','Saldos no BB, Mercado Pago, Nubank','setup-res'],
+       ['5','Renda extra e gastos do dia','Use o botão + quando acontecer','setup-lanc']]
+      .map(([n,t,d,ac])=>`<div class="item" data-a="${ac}"><span class="chk" style="font-weight:800">${n}</span><div class="sp"><div class="t">${t}</div><div class="small mut">${d}</div></div><span class="mut">›</span></div>`).join('')}
+    </div>`;
   const uso = t.entradas>0 ? Math.min(100, Math.round(t.saidas/t.entradas*100)) : 0;
   const pend = it.filter(i=>!i.pago);
   const parcelados = S.rec.filter(r=>r.ativo && r.natureza==='parcelado' && (recFim(r)===null || recFim(r)>=M) && idxOf(r.inicio)<=M+12)
@@ -329,7 +335,7 @@ function vContas(){
       <div class="small mut">${dia} · ${esc(r.categoria||'Outros')}${r.grupo?` · ${esc(r.grupo)}`:''}
       ${pi&&pi.n&&pi.total?` <span class="tag p">${pi.n}/${pi.total}</span>`:''}${fim!=null?` <span class="tag">até ${shortIdx(fim)}</span>`:''}${acabou?' <span class="tag w">encerrada</span>':''}${!r.ativo?' <span class="tag w">pausada</span>':''}</div>
       ${r.observacao?`<div class="small warn">${esc(r.observacao)}</div>`:''}</div>
-      <div class="v ${r.tipo==='receita'?'in':'out'}">${brl(r.valor)}</div></div>`; };
+      <div class="v ${r.tipo==='receita'?'in':'out'}">${brl(r.valor)}</div><button class="ed" data-a="editar-rec" data-id="${r.id}" aria-label="Editar ou excluir">✎</button></div>`; };
   return `<div class="top"><h1 class="sp">Contas do mês a mês</h1><button class="btn" data-a="nova-rec">+ Conta</button></div>
     <p class="small mut" style="margin-top:-6px">Tudo que se repete: salário, contas fixas, parcelas e faturas. Elas aparecem sozinhas em cada mês.</p>
     ${grupos.map(([t,f])=>{ const l=S.rec.filter(f); const tot=l.filter(r=>ocorre(r,M)).reduce((s,r)=>s+r.valor,0);
@@ -369,7 +375,7 @@ function vGuardado(){
       <div class="row"><h2 class="sp" style="margin:0">${esc(b)}</h2><b>${brl(lista.reduce((s,r)=>s+saldoRes(r.id),0))}</b></div>
       ${lista.map(r=>`<div class="item" data-a="editar-res" data-id="${r.id}" style="flex-wrap:wrap">
         <div class="sp"><div class="t">${esc(r.nome)}</div>${r.observacao?`<div class="small mut">${esc(r.observacao)}</div>`:''}</div>
-        <div class="v in">${brl(saldoRes(r.id))}</div>
+        <div class="v in">${brl(saldoRes(r.id))}</div><button class="ed" data-a="editar-res" data-id="${r.id}" aria-label="Editar ou excluir">✎</button>
         <div class="row" style="width:100%;gap:8px">
           <button class="btn sec" style="flex:1;padding:8px" data-a="mov-res" data-t="deposito" data-id="${r.id}">+ Guardar</button>
           <button class="btn sec" style="flex:1;padding:8px" data-a="mov-res" data-t="retirada" data-id="${r.id}">− Retirar</button>
@@ -441,8 +447,8 @@ function vMais(){
     <p class="small mut">${S.mode==='demo'?'Modo demonstração (dados só neste aparelho).':`Conectado como <b>${esc(S.user?.email||'')}</b>. Os dados sincronizam entre celular e computador.`}</p>
     ${S.mode==='demo'?'<button class="btn full" data-a="sair-demo">Conectar ao Supabase</button>':'<button class="btn sec full" data-a="sair">Sair</button>'}</div>
   <div class="card"><h2>Dados</h2>
-    <button class="btn sec full" data-a="seed" style="margin-bottom:8px">Carregar dados iniciais da anotação</button>
-    <button class="btn red full" data-a="apagar-tudo">Apagar todos os dados</button></div>
+    <p class="small mut">Para configurar tudo de novo: apaga contas, lançamentos, projetos e saldos. Não dá para desfazer.</p>
+    <button class="btn red full" data-a="apagar-tudo">Começar do zero (apagar tudo)</button></div>
   <p class="small mut" style="text-align:center">Salário calculado no 5º dia útil (fins de semana e feriados nacionais não contam).</p>`;
 }
 
@@ -549,11 +555,13 @@ function abrirItemRec(id){
       <button class="btn" id="pOk">${i.pago?'Atualizar valor':'Marcar como '+ver}</button></div>
     ${r.natureza==='parcelado'?'<button class="btn sec full" style="margin-top:10px" id="pAnt">Antecipar parcelas</button>':''}
     <button class="btn sec full" style="margin-top:10px" id="pNV">Mudar o valor a partir deste mês</button>
-    <button class="btn sec full" style="margin-top:10px" id="pEdit">Editar a conta (todos os meses)</button>`);
+    <div class="row" style="margin-top:10px"><button class="btn sec" style="flex:1" id="pEdit">✎ Editar a conta</button><button class="btn red" style="flex:1" id="pDel">🗑 Excluir a conta</button></div>`);
   m.querySelector('[data-close]').onclick=()=>fecharModal();
   m.querySelector('#pEdit').onclick=()=>{fecharModal();formRec(r);};
   m.querySelector('#pAnt')?.addEventListener('click',()=>{fecharModal();formAntecipar(r);});
   m.querySelector('#pNV').onclick=()=>{fecharModal();formNovoValor(r);};
+  m.querySelector('#pDel').onclick=async()=>{ if(!confirm(`Excluir "${r.descricao}" de todos os meses?`)) return;
+    try{ await DB.remove('recorrencias',r.id); S.rec=S.rec.filter(x=>x.id!==r.id); S.pag=S.pag.filter(x=>x.recorrencia_id!==r.id); fecharModal(); render(); toast('Excluída'); }catch(e){erro(e);} };
   m.querySelector('#pOk').onclick=async()=>{ const v=num(m.querySelector('#pVal').value);
     try{ if(i.p) Object.assign(i.p, N(await DB.update('pagamentos',i.p.id,{valor:v})));
          else S.pag.push(N(await DB.insert('pagamentos',{recorrencia_id:r.id, mes:dateOfIdx(M), valor:v, pago_em:todayISO()})));
@@ -725,6 +733,7 @@ document.addEventListener('click', async e=>{
   if (a==='editar-res') return formReserva(S.res.find(x=>x.id===id));
   if (a==='mov-res') return formMovRes(id, el.dataset.t);
   if (a==='voltar') return voltar();
+  if (a==='editar-item'){ e.stopPropagation(); return k==='lan'?formLanc(S.lan.find(x=>x.id===id)):formRec(S.rec.find(x=>x.id===id)); }
   if (a==='abrir') return k==='lan'?formLanc(S.lan.find(x=>x.id===id)):abrirItemRec(id);
   if (a==='editar-rec') return formRec(S.rec.find(x=>x.id===id));
   if (a==='nova-rec') return formRec();
@@ -733,10 +742,15 @@ document.addEventListener('click', async e=>{
   if (a==='aporte') return formAporte(id);
   if (a==='filtro'){ S.lanFiltro=el.dataset.v; return render(); }
   if (a==='seed') return seed();
+  if (a==='setup-salario') return formRec({tipo:'receita',natureza:'fixo',descricao:'Salário',categoria:'Salário',regra_dia:'dia_util',dia:5});
+  if (a==='setup-fixa') return formRec({tipo:'despesa',natureza:'fixo'});
+  if (a==='setup-parc') return formRec({tipo:'despesa',natureza:'parcelado',dia:10});
+  if (a==='setup-res') { irPara('guardado'); return formReserva(); }
+  if (a==='setup-lanc') return formLanc();
   if (a==='excel') return exportar();
   if (a==='sair'){ if(Off.fila.length && !confirm('Há alterações ainda não enviadas (sem internet). Sair mesmo assim? Elas serão perdidas.')) return; localStorage.removeItem('fin_cache'); localStorage.removeItem('fin_fila'); await sb.auth.signOut(); location.reload(); }
   if (a==='sair-demo'){ localStorage.removeItem('fin_mode'); location.reload(); }
-  if (a==='apagar-tudo'){ if(!confirm('Apagar TODOS os dados? Não dá para desfazer.')) return; if(prompt('Digite APAGAR para confirmar')!=='APAGAR') return;
+  if (a==='apagar-tudo'){ if(!confirm('Apagar TODOS os dados (contas, lançamentos, projetos e saldos)? Não dá para desfazer.')) return; if((prompt('Digite APAGAR para confirmar')||'').trim().toUpperCase()!=='APAGAR') return;
     try{ await DB.wipe(); await loadAll(); render(); toast('Dados apagados'); }catch(err){erro(err);} }
 });
 
