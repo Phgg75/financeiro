@@ -66,6 +66,60 @@ const Supa = {
   async remove(t,id){ const {error} = await sb.from(t).delete().eq('id',id); if(error) throw error; },
   async wipe(){ for (const t of ['pagamentos','aportes','lancamentos','recorrencias','metas']) { const {error} = await sb.from(t).delete().not('id','is',null); if(error) throw error; } }
 };
+/* Offline: grava no Supabase quando dá; sem internet, guarda a alteração numa fila
+   no aparelho e envia sozinho quando a conexão volta. Os dados ficam em cache para abrir offline. */
+const Q_KEY='fin_fila', C_KEY='fin_cache';
+const ehRede = e => !navigator.onLine || /fetch|network|Load failed|NetworkError|timeout/i.test(String(e && (e.message||e)));
+const Off = {
+  fila: (()=>{ try{ return JSON.parse(localStorage.getItem(Q_KEY))||[]; }catch{ return []; } })(),
+  salvarFila(){ try{ localStorage.setItem(Q_KEY, JSON.stringify(this.fila)); }catch{} atualizarSync(); },
+  async exec(op){
+    if (op.k==='insert'){ const {error}=await sb.from(op.t).upsert(op.rows); if(error) throw error; }
+    if (op.k==='update'){ const {error}=await sb.from(op.t).update(op.p).eq('id',op.id); if(error) throw error; }
+    if (op.k==='remove'){ const {error}=await sb.from(op.t).delete().eq('id',op.id); if(error) throw error; }
+    if (op.k==='wipe'){ await Supa.wipe(); }
+  },
+  async rodar(op){
+    if (!this.fila.length && navigator.onLine){
+      try{ await this.exec(op); return; }catch(e){ if(!ehRede(e)) throw e; }
+    }
+    this.fila.push(op); this.salvarFila();
+  },
+  sincronizando:false,
+  async sincronizar(){
+    if (this.sincronizando || !this.fila.length || !navigator.onLine || S.mode!=='supabase') return;
+    this.sincronizando=true; atualizarSync();
+    try{
+      while (this.fila.length){
+        try{ await this.exec(this.fila[0]); }
+        catch(e){ if (ehRede(e)) break; console.error('Descartada', this.fila[0], e); toast('Uma alteração não pôde ser enviada: '+(e.message||e)); }
+        this.fila.shift(); this.salvarFila();
+      }
+      if (!this.fila.length){ toast('Alterações sincronizadas ✓'); await loadAll(); render(); }
+    } finally { this.sincronizando=false; atualizarSync(); }
+  },
+  async list(t){
+    try{ if(this.fila.length) throw new Error('fila'); return await Supa.list(t); }
+    catch(e){ const c=lerCache(); if(c && c[t]) return c[t]; if(e.message==='fila') return Supa.list(t); throw e; }
+  },
+  async insert(t,row){ const r={id:uid(),...row}; await this.rodar({k:'insert',t,rows:[r]}); return {created_at:new Date().toISOString(),...r}; },
+  async insertMany(t,rows){ const rs=rows.map(r=>({id:uid(),...r})); await this.rodar({k:'insert',t,rows:rs}); return rs.map(r=>({created_at:new Date().toISOString(),...r})); },
+  async update(t,id,p){ await this.rodar({k:'update',t,id,p}); return {...p}; },
+  async remove(t,id){ await this.rodar({k:'remove',t,id}); },
+  async wipe(){ await this.rodar({k:'wipe'}); }
+};
+function lerCache(){ try{ return JSON.parse(localStorage.getItem(C_KEY)); }catch{ return null; } }
+function salvarCache(){ if(S.mode!=='supabase') return; try{ localStorage.setItem(C_KEY, JSON.stringify({recorrencias:S.rec,pagamentos:S.pag,lancamentos:S.lan,metas:S.metas,aportes:S.apo})); }catch{} }
+function atualizarSync(){
+  const el=document.getElementById('sync'); if(!el) return;
+  const n=Off.fila.length;
+  if (!navigator.onLine) el.innerHTML=`<span class="pill off">● offline${n?` · ${n} ${n>1?'alterações guardadas':'alteração guardada'}`:''}</span>`;
+  else if (n) el.innerHTML=`<span class="pill sy">● sincronizando ${n}…</span>`;
+  else el.innerHTML='';
+}
+addEventListener('online', ()=>{ atualizarSync(); Off.sincronizar(); });
+addEventListener('offline', atualizarSync);
+document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible') Off.sincronizar(); });
 let DB = Local;
 
 /* ---------- estado ---------- */
@@ -138,7 +192,7 @@ function render(){
   const atual=ABAS.find(x=>x[0]===S.tab);
   $('#app').innerHTML = `
     <header class="hd"><div class="hdin" style="position:relative">
-      <div class="logo">Financeiro<small>${atual[2]}</small></div>
+      <div class="logo">Financeiro<small>${atual[2]} <span id="sync"></span></small></div>
       <div class="tabs">${ABAS.map(([k,ic,t])=>`<button class="${S.tab===k?'on':''}" data-tab="${k}">${t}</button>`).join('')}</div>
       <div class="menuwrap"><button class="menubtn" data-a="menu" aria-label="Abrir menu"><b>☰</b> Menu</button>
         <div class="dd" id="dd">${ABAS.map(([k,ic,t])=>`<button class="${S.tab===k?'on':''}" data-tab="${k}"><span>${ic}</span>${t}</button>`).join('')}</div></div>
@@ -150,6 +204,7 @@ function render(){
     ${S.tab!=='mais'?'<button class="fab" data-a="novo">+</button>':''}
     `;
   if (S.tab==='home') desenharGraficos();
+  salvarCache(); atualizarSync();
 }
 const seletorMes = () => `<div class="top"><button class="mbtn" data-a="mes-" aria-label="Mês anterior">‹</button><div class="mname">${labelIdx(S.month)}</div><button class="mbtn" data-a="mes+" aria-label="Próximo mês">›</button></div>`;
 
@@ -573,7 +628,7 @@ document.addEventListener('click', async e=>{
   if (a==='filtro'){ S.lanFiltro=el.dataset.v; return render(); }
   if (a==='seed') return seed();
   if (a==='excel') return exportar();
-  if (a==='sair'){ await sb.auth.signOut(); location.reload(); }
+  if (a==='sair'){ if(Off.fila.length && !confirm('Há alterações ainda não enviadas (sem internet). Sair mesmo assim? Elas serão perdidas.')) return; localStorage.removeItem('fin_cache'); localStorage.removeItem('fin_fila'); await sb.auth.signOut(); location.reload(); }
   if (a==='sair-demo'){ localStorage.removeItem('fin_mode'); location.reload(); }
   if (a==='apagar-tudo'){ if(!confirm('Apagar TODOS os dados? Não dá para desfazer.')) return; if(prompt('Digite APAGAR para confirmar')!=='APAGAR') return;
     try{ await DB.wipe(); await loadAll(); render(); toast('Dados apagados'); }catch(err){erro(err);} }
@@ -607,13 +662,13 @@ function telaLogin(){
   $('#lCfg').onclick=e=>{ e.preventDefault(); localStorage.removeItem('fin_cfg'); localStorage.removeItem('fin_mode'); location.reload(); };
 }
 async function entrar(){
-  try{ $('#app').innerHTML='<div class="wrap center mut">Carregando…</div>'; await loadAll(); render(); }catch(e){ erro(e); }
+  try{ $('#app').innerHTML='<div class="wrap center mut">Carregando…</div>'; await loadAll(); render(); Off.sincronizar(); }catch(e){ erro(e); }
 }
 async function iniciar(){
   const modo = localStorage.getItem('fin_mode'); const cfg=getCfg();
   if (modo==='demo' || (!cfg.url && new URLSearchParams(location.search).has('demo'))){ S.mode='demo'; DB=Local; Local.load(); return entrar(); }
   if (!cfg.url || !cfg.key) return telaConfig();
-  S.mode='supabase'; DB=Supa;
+  S.mode='supabase'; DB=Off;
   sb = window.supabase.createClient(cfg.url, cfg.key, {auth:{persistSession:true, autoRefreshToken:true}});
   let logado=false;
   sb.auth.onAuthStateChange((ev, session)=>{
