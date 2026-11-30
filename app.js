@@ -134,16 +134,21 @@ function erro(e){ console.error(e); toast('Erro: '+(e.message||e)); }
 function render(){
   Object.values(S.charts).forEach(c=>c.destroy()); S.charts={};
   const views = {home:vHome, contas:vContas, lanc:vLanc, metas:vMetas, mais:vMais};
+  const ABAS=[['home','◎','Início'],['contas','▤','Contas'],['lanc','⇅','Lançamentos'],['metas','◆','Projetos'],['mais','⚙','Mais']];
+  const atual=ABAS.find(x=>x[0]===S.tab);
   $('#app').innerHTML = `
+    <header class="hd"><div class="hdin" style="position:relative">
+      <div class="logo">Financeiro<small>${atual[2]}</small></div>
+      <div class="tabs">${ABAS.map(([k,ic,t])=>`<button class="${S.tab===k?'on':''}" data-tab="${k}">${t}</button>`).join('')}</div>
+      <div class="menuwrap"><button class="menubtn" data-a="menu" aria-label="Abrir menu"><b>☰</b> Menu</button>
+        <div class="dd" id="dd">${ABAS.map(([k,ic,t])=>`<button class="${S.tab===k?'on':''}" data-tab="${k}"><span>${ic}</span>${t}</button>`).join('')}</div></div>
+    </div></header>
     <div class="wrap">
       ${S.mode==='demo'?'<div class="demo">Modo demonstração — os dados ficam só neste aparelho</div>':''}
       ${views[S.tab]()}
     </div>
     ${S.tab!=='mais'?'<button class="fab" data-a="novo">+</button>':''}
-    <nav class="bn">
-      ${[['home','◎','Início'],['contas','▤','Contas'],['lanc','⇅','Lançamentos'],['metas','◆','Projetos'],['mais','≡','Mais']]
-        .map(([k,ic,t])=>`<button class="${S.tab===k?'on':''}" data-tab="${k}"><span>${ic}</span>${t}</button>`).join('')}
-    </nav>`;
+    `;
   if (S.tab==='home') desenharGraficos();
 }
 const seletorMes = () => `<div class="top"><button class="mbtn" data-a="mes-" aria-label="Mês anterior">‹</button><div class="mname">${labelIdx(S.month)}</div><button class="mbtn" data-a="mes+" aria-label="Próximo mês">›</button></div>`;
@@ -550,9 +555,11 @@ function exportar(){
 
 /* ---------- eventos ---------- */
 document.addEventListener('click', async e=>{
+  const dd=$('#dd'); if(dd && !e.target.closest('.menuwrap')) dd.classList.remove('open');
   const tab=e.target.closest('[data-tab]'); if(tab){ S.tab=tab.dataset.tab; render(); scrollTo(0,0); return; }
   const el=e.target.closest('[data-a]'); if(!el || el.closest('.modal')) return;
   const a=el.dataset.a, id=el.dataset.id, k=el.dataset.k;
+  if (a==='menu'){ $('#dd').classList.toggle('open'); return; }
   if (a==='toggle'){ e.stopPropagation(); return toggle(k,id); }
   if (a==='mes-'){ S.month--; return render(); }
   if (a==='mes+'){ S.month++; return render(); }
