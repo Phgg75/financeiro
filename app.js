@@ -219,6 +219,7 @@ const CATS_PADRAO = [['Salário','#22c55e'],['Renda extra','#10b981'],['Vendas',
 function listaCats(){ const s=new Set(S.cats.map(c=>c.nome)); S.rec.forEach(r=>r.categoria&&s.add(r.categoria)); S.lan.forEach(l=>l.categoria&&s.add(l.categoria)); return [...s].sort((a,b)=>a.localeCompare(b,'pt-BR')); }
 function corCat(n){ const c=S.cats.find(x=>x.nome===n); if(c) return c.cor; let h=0; for(const ch of String(n)) h=(h*31+ch.charCodeAt(0))>>>0; return CORES[h%CORES.length]; }
 const corBanco = b => BANCOS[b] || '#94a3b8';
+function guardadoAte(M){ return r2(S.rmov.filter(x=>idxOf(x.data)<=M && resDe(x.reserva_id)).reduce((s,x)=>s+x.valor,0)); }
 function totalGuardado(){ return Math.round(S.res.reduce((s,r)=>s+saldoRes(r.id),0)*100)/100; }
 function porBanco(){ const m={}; S.res.forEach(r=>{ m[r.banco]=(m[r.banco]||0)+saldoRes(r.id); }); return Object.entries(m).sort((a,b)=>b[1]-a[1]); }
 function totais(M){
@@ -345,7 +346,7 @@ function vHome(){
       <div class="kpis">
         <div class="kpi"><span class="small mut">Recebido</span><b class="in">${brl(t.recebido)}</b></div>
         <div class="kpi"><span class="small mut">Pago</span><b class="out">${brl(t.pago)}</b></div>
-        <div class="kpi" data-tab="guardado" style="cursor:pointer"><span class="small mut">Guardado${t.guardadoFeito>0?` <span class="res">+${brl(t.guardadoFeito)} no mês</span>`:''}</span><b class="res">${brl(totalGuardado())}</b></div>
+        <div class="kpi" data-tab="guardado" style="cursor:pointer"><span class="small mut">Guardado${t.guardadoFeito>0?` <span class="res">+${brl(t.guardadoFeito)} no mês</span>`:''}</span><b class="res">${brl(guardadoAte(M))}</b></div>
         <div class="kpi"><span class="small mut">A receber</span><b class="mut">${brl(t.aReceber)}</b></div>
       </div>
       <div class="small mut" style="margin-top:10px">Ainda falta pagar <b class="warn">${brl(t.aPagar)}</b></div>
