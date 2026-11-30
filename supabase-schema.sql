@@ -89,3 +89,28 @@ begin
                      with check ((select auth.uid()) = user_id)$p$, t);
   end loop;
 end $$;
+
+-- Dinheiro guardado por banco
+create table if not exists public.reservas (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  nome text not null, banco text not null, observacao text,
+  created_at timestamptz not null default now()
+);
+create table if not exists public.reservas_mov (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  reserva_id uuid not null references public.reservas(id) on delete cascade,
+  tipo text not null check (tipo in ('deposito','retirada','ajuste')),
+  valor numeric(12,2) not null, data date not null default current_date, nota text,
+  created_at timestamptz not null default now()
+);
+create index if not exists idx_res_user on public.reservas(user_id);
+create index if not exists idx_rmov_user on public.reservas_mov(user_id, data);
+create index if not exists idx_rmov_res on public.reservas_mov(reserva_id);
+alter table public.reservas enable row level security;
+alter table public.reservas_mov enable row level security;
+drop policy if exists "dono" on public.reservas;
+drop policy if exists "dono" on public.reservas_mov;
+create policy "dono" on public.reservas for all to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+create policy "dono" on public.reservas_mov for all to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);

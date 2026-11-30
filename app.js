@@ -41,7 +41,7 @@ function diaUtil(y, m, n){
 }
 
 /* ---------- camada de dados ---------- */
-const TABLES = ['recorrencias','pagamentos','lancamentos','metas','aportes'];
+const TABLES = ['recorrencias','pagamentos','lancamentos','metas','aportes','reservas','reservas_mov'];
 const Local = {
   key:'fin_demo_db',
   d:null,
@@ -54,6 +54,7 @@ const Local = {
   async remove(t,id){ this.d[t]=this.d[t].filter(x=>x.id!==id);
     if(t==='recorrencias') this.d.pagamentos=this.d.pagamentos.filter(x=>x.recorrencia_id!==id);
     if(t==='metas') this.d.aportes=this.d.aportes.filter(x=>x.meta_id!==id);
+    if(t==='reservas') this.d.reservas_mov=this.d.reservas_mov.filter(x=>x.reserva_id!==id);
     this.save(); },
   async wipe(){ TABLES.forEach(t=>this.d[t]=[]); this.save(); }
 };
@@ -64,7 +65,7 @@ const Supa = {
   async insertMany(t,rows){ const {data,error} = await sb.from(t).insert(rows).select(); if(error) throw error; return data; },
   async update(t,id,p){ const {data,error} = await sb.from(t).update(p).eq('id',id).select().single(); if(error) throw error; return data; },
   async remove(t,id){ const {error} = await sb.from(t).delete().eq('id',id); if(error) throw error; },
-  async wipe(){ for (const t of ['pagamentos','aportes','lancamentos','recorrencias','metas']) { const {error} = await sb.from(t).delete().not('id','is',null); if(error) throw error; } }
+  async wipe(){ for (const t of ['pagamentos','aportes','reservas_mov','lancamentos','recorrencias','metas','reservas']) { const {error} = await sb.from(t).delete().not('id','is',null); if(error) throw error; } }
 };
 /* Offline: grava no Supabase quando dá; sem internet, guarda a alteração numa fila
    no aparelho e envia sozinho quando a conexão volta. Os dados ficam em cache para abrir offline. */
@@ -109,7 +110,7 @@ const Off = {
   async wipe(){ await this.rodar({k:'wipe'}); }
 };
 function lerCache(){ try{ return JSON.parse(localStorage.getItem(C_KEY)); }catch{ return null; } }
-function salvarCache(){ if(S.mode!=='supabase') return; try{ localStorage.setItem(C_KEY, JSON.stringify({recorrencias:S.rec,pagamentos:S.pag,lancamentos:S.lan,metas:S.metas,aportes:S.apo})); }catch{} }
+function salvarCache(){ if(S.mode!=='supabase') return; try{ localStorage.setItem(C_KEY, JSON.stringify({recorrencias:S.rec,pagamentos:S.pag,lancamentos:S.lan,metas:S.metas,aportes:S.apo,reservas:S.res,reservas_mov:S.rmov})); }catch{} }
 function atualizarSync(){
   const el=document.getElementById('sync'); if(!el) return;
   const n=Off.fila.length;
@@ -127,13 +128,13 @@ const now = new Date();
 const S = {
   mode:null, user:null, tab:'home',
   month: now.getFullYear()*12 + now.getMonth() + (now.getDate() >= 25 ? 1 : 0), // perto do fim do mês, já mostra o próximo
-  rec:[], pag:[], lan:[], metas:[], apo:[], lanFiltro:'todos', charts:{}
+  rec:[], pag:[], lan:[], metas:[], apo:[], res:[], rmov:[], lanFiltro:'todos', charts:{}
 };
 const N = r => { ['valor','valor_alvo'].forEach(k=>{ if(r[k]!=null) r[k]=Number(r[k]); }); return r; };
 
 async function loadAll(){
-  const [rec,pag,lan,metas,apo] = await Promise.all(TABLES.map(t=>DB.list(t)));
-  S.rec=rec.map(N); S.pag=pag.map(N); S.lan=lan.map(N); S.metas=metas.map(N); S.apo=apo.map(N);
+  const [rec,pag,lan,metas,apo,res,rmov] = await Promise.all(TABLES.map(t=>DB.list(t)));
+  S.rec=rec.map(N); S.pag=pag.map(N); S.lan=lan.map(N); S.metas=metas.map(N); S.apo=apo.map(N); S.res=res.map(N); S.rmov=rmov.map(N);
 }
 
 /* ---------- regras das contas ---------- */
@@ -166,7 +167,13 @@ function itensMes(M){
             valor:l.valor, pago:!!l.pago, data:parseDate(l.data)}));
   return a.concat(b).sort((x,y)=>(x.data?x.data.getTime():9e15)-(y.data?y.data.getTime():9e15));
 }
-function aportesMes(M){ return S.apo.filter(a=>idxOf(a.data)===M).reduce((s,a)=>s+a.valor,0); }
+function aportesMes(M){ return S.apo.filter(a=>idxOf(a.data)===M).reduce((s,a)=>s+a.valor,0)
+  + S.rmov.filter(x=>x.tipo!=='ajuste' && idxOf(x.data)===M).reduce((s,x)=>s+x.valor,0); }
+const saldoRes = id => Math.round(S.rmov.filter(x=>x.reserva_id===id).reduce((s,x)=>s+x.valor,0)*100)/100;
+const BANCOS = {'Banco do Brasil':'#facc15','Mercado Pago':'#00b1ea','Nubank':'#a855f7'};
+const corBanco = b => BANCOS[b] || '#94a3b8';
+function totalGuardado(){ return Math.round(S.res.reduce((s,r)=>s+saldoRes(r.id),0)*100)/100; }
+function porBanco(){ const m={}; S.res.forEach(r=>{ m[r.banco]=(m[r.banco]||0)+saldoRes(r.id); }); return Object.entries(m).sort((a,b)=>b[1]-a[1]); }
 function totais(M){
   const it = itensMes(M); const t = {entradas:0,saidas:0,recebido:0,pago:0,fixas:0,parcelas:0,variaveis:0,extras:0};
   it.forEach(i=>{
@@ -187,11 +194,12 @@ function erro(e){ console.error(e); toast('Erro: '+(e.message||e)); }
 
 function render(){
   Object.values(S.charts).forEach(c=>c.destroy()); S.charts={};
-  const views = {home:vHome, contas:vContas, lanc:vLanc, metas:vMetas, mais:vMais};
-  const ABAS=[['home','◎','Início'],['contas','▤','Contas'],['lanc','⇅','Lançamentos'],['metas','◆','Projetos'],['mais','⚙','Mais']];
+  const views = {home:vHome, contas:vContas, lanc:vLanc, guardado:vGuardado, metas:vMetas, mais:vMais};
+  const ABAS=[['home','◎','Início'],['contas','▤','Contas'],['lanc','⇅','Lançamentos'],['guardado','◈','Guardado'],['metas','◆','Projetos'],['mais','⚙','Mais']];
   const atual=ABAS.find(x=>x[0]===S.tab);
   $('#app').innerHTML = `
     <header class="hd"><div class="hdin" style="position:relative">
+      ${S.tab!=='home'?'<button class="mbtn" data-a="voltar" aria-label="Voltar">‹</button>':''}
       <div class="logo">Financeiro<small>${atual[2]} <span id="sync"></span></small></div>
       <div class="tabs">${ABAS.map(([k,ic,t])=>`<button class="${S.tab===k?'on':''}" data-tab="${k}">${t}</button>`).join('')}</div>
       <div class="menuwrap"><button class="menubtn" data-a="menu" aria-label="Abrir menu"><b>☰</b> Menu</button>
@@ -244,7 +252,7 @@ function vHome(){
         <div class="kpi"><span class="small mut">Falta pagar</span><b class="warn">${brl(t.aPagar)}</b></div>
       </div>
       <div class="bar"><i style="width:${uso}%"></i></div>
-      <div class="small mut" style="margin-top:6px">${uso}% da renda comprometida${t.guardado?` · guardado em projetos: ${brl(t.guardado)} · livre: <b class="${t.livre>=0?'in':'out'}">${brl(t.livre)}</b>`:''}</div>
+      <div class="small mut" style="margin-top:6px">${uso}% da renda comprometida${t.guardado?` · guardado no mês: ${brl(t.guardado)} · livre: <b class="${t.livre>=0?'in':'out'}">${brl(t.livre)}</b>`:''}</div>
     </div>
     <div class="card">
       <h2>Para onde vai o dinheiro</h2>
@@ -274,6 +282,8 @@ function vHome(){
     <div class="chartbox" style="height:260px"><canvas id="cProj"></canvas></div>
     <div class="small mut" style="margin-top:8px">Barras: entradas e saídas previstas. Linha: sobra. Conforme as parcelas terminam, a sobra sobe.</div>
   </div>
+  ${S.res.length?`<div class="card" data-tab="guardado" style="cursor:pointer"><div class="row"><h2 class="sp" style="margin:0">Dinheiro guardado</h2><b class="in">${brl(totalGuardado())}</b></div>
+    <div class="legend">${porBanco().map(([b,v])=>`<span><i style="background:${corBanco(b)}"></i>${esc(b)} ${brl(v)}</span>`).join('')}</div></div>`:''}
   ${S.metas.length?`<div class="card"><h2>Projetos</h2>${S.metas.map(cardMetaMini).join('')}</div>`:''}
   <div class="card"><h2>Todos os itens de ${labelIdx(M)}</h2>${it.length?it.map(i=>linhaItem(i)).join(''):'<div class="empty">Nada neste mês.</div>'}</div>`;
 }
@@ -348,6 +358,81 @@ function vMetas(){
   : '<div class="card empty">Cadastre seus objetivos: reserva de emergência, trocar de moto, viagem, curso, concurso... O app mostra quanto guardar por mês para chegar lá.</div>'}`;
 }
 
+function vGuardado(){
+  const tot=totalGuardado(), pb=porBanco();
+  const grupos={}; S.res.forEach(r=>{ (grupos[r.banco] ||= []).push(r); });
+  return `<div class="top"><h1 class="sp">Dinheiro guardado</h1><button class="btn" data-a="nova-res">+ Reserva</button></div>
+  <div class="card hero"><div class="mut small">Total guardado</div><div class="big in">${brl(tot)}</div>
+    ${pb.length?`<div class="bar" style="display:flex">${pb.filter(x=>x[1]>0).map(([b,v])=>`<i style="width:${tot>0?v/tot*100:0}%;background:${corBanco(b)}"></i>`).join('')}</div>
+    <div class="legend">${pb.map(([b,v])=>`<span><i style="background:${corBanco(b)}"></i>${esc(b)} <b>${brl(v)}</b></span>`).join('')}</div>`:''}</div>
+  ${S.res.length? Object.entries(grupos).map(([b,lista])=>`<div class="card" style="border-left:4px solid ${corBanco(b)}">
+      <div class="row"><h2 class="sp" style="margin:0">${esc(b)}</h2><b>${brl(lista.reduce((s,r)=>s+saldoRes(r.id),0))}</b></div>
+      ${lista.map(r=>`<div class="item" data-a="editar-res" data-id="${r.id}" style="flex-wrap:wrap">
+        <div class="sp"><div class="t">${esc(r.nome)}</div>${r.observacao?`<div class="small mut">${esc(r.observacao)}</div>`:''}</div>
+        <div class="v in">${brl(saldoRes(r.id))}</div>
+        <div class="row" style="width:100%;gap:8px">
+          <button class="btn sec" style="flex:1;padding:8px" data-a="mov-res" data-t="deposito" data-id="${r.id}">+ Guardar</button>
+          <button class="btn sec" style="flex:1;padding:8px" data-a="mov-res" data-t="retirada" data-id="${r.id}">− Retirar</button>
+          <button class="btn sec" style="flex:1;padding:8px" data-a="mov-res" data-t="ajuste" data-id="${r.id}">Ajustar</button></div></div>`).join('')}
+    </div>`).join('')
+  : '<div class="card empty">Cadastre onde está o seu dinheiro: conta do Banco do Brasil, caixinha do Nubank, saldo no Mercado Pago… Use "+ Reserva".</div>'}
+  <p class="small mut" style="text-align:center">"Guardar" e "Retirar" contam no mês (reduzem ou aumentam o que fica livre). "Ajustar" só corrige o saldo, sem contar como gasto.</p>`;
+}
+
+function formReserva(r={}){
+  const novo=!r.id, bancos=Object.keys(BANCOS);
+  const outro = r.banco && !bancos.includes(r.banco);
+  const hist = novo?[]:S.rmov.filter(x=>x.reserva_id===r.id).sort((a,b)=>(b.data+b.created_at).localeCompare(a.data+a.created_at)).slice(0,12);
+  const nomeTipo={deposito:'Guardou',retirada:'Retirou',ajuste:'Ajuste'};
+  const m = modal(`<div class="row"><h1 class="sp">${novo?'Nova reserva':'Editar reserva'}</h1><button class="mbtn" data-close>✕</button></div>
+    <label>Banco</label><div class="seg" id="rbB">${bancos.map(b=>`<button type="button" data-v="${b}" class="${(r.banco||bancos[0])===b?'on':''}">${b}</button>`).join('')}<button type="button" data-v="outro" class="${outro?'on':''}">Outro</button></div>
+    <input class="inp" id="rbO" style="margin-top:8px;display:${outro?'block':'none'}" placeholder="Nome do banco" value="${outro?esc(r.banco):''}">
+    <label>Nome</label><input class="inp" id="rbN" value="${esc(r.nome||'')}" placeholder="ex: Caixinha, Conta corrente, Reserva de emergência">
+    ${novo?`<label>Quanto tem hoje (R$)</label><input class="inp" id="rbS" inputmode="decimal" placeholder="0,00">`:''}
+    <label>Observação (opcional)</label><input class="inp" id="rbObs" value="${esc(r.observacao||'')}" placeholder="ex: rende 100% CDI">
+    <div class="row" style="margin-top:16px">${novo?'':'<button class="btn red" id="rbDel">Excluir</button>'}<span class="sp"></span><button class="btn" id="rbOk">Salvar</button></div>
+    ${hist.length?`<h2 style="margin-top:18px">Movimentações</h2>${hist.map(x=>`<div class="item"><div class="sp"><div class="small">${nomeTipo[x.tipo]}${x.nota?' · '+esc(x.nota):''}</div><div class="small mut">${x.data.split('-').reverse().join('/')}</div></div><span class="${x.valor>=0?'in':'out'}">${x.valor>=0?'+':'−'} ${brl(Math.abs(x.valor))}</span><button class="chk" data-delmov="${x.id}" title="Apagar">✕</button></div>`).join('')}`:''}`);
+  let banco = outro ? 'outro' : (r.banco||bancos[0]);
+  m.querySelector('[data-close]').onclick=()=>fecharModal();
+  m.querySelector('#rbB').onclick=e=>{ const b=e.target.closest('button'); if(!b) return; banco=b.dataset.v; m.querySelectorAll('#rbB button').forEach(x=>x.classList.toggle('on',x===b)); m.querySelector('#rbO').style.display=banco==='outro'?'block':'none'; };
+  m.querySelectorAll('[data-delmov]').forEach(btn=>btn.onclick=async()=>{ if(!confirm('Apagar esta movimentação?')) return;
+    try{ await DB.remove('reservas_mov', btn.dataset.delmov); S.rmov=S.rmov.filter(x=>x.id!==btn.dataset.delmov); fecharModal(); render(); }catch(e){erro(e);} });
+  m.querySelector('#rbOk').onclick=async()=>{
+    const b = banco==='outro' ? m.querySelector('#rbO').value.trim() : banco;
+    const row={nome:m.querySelector('#rbN').value.trim()||b, banco:b, observacao:m.querySelector('#rbObs').value.trim()||null};
+    if(!b) return toast('Informe o banco');
+    try{
+      if(novo){ const nr=N(await DB.insert('reservas',row)); S.res.push(nr);
+        const s=num(m.querySelector('#rbS').value); if(s) S.rmov.push(N(await DB.insert('reservas_mov',{reserva_id:nr.id,tipo:'ajuste',valor:s,data:todayISO(),nota:'Saldo inicial'}))); }
+      else Object.assign(r, N(await DB.update('reservas', r.id, row)));
+      fecharModal(); render(); toast('Salvo ✓');
+    }catch(e){erro(e);}
+  };
+  m.querySelector('#rbDel')?.addEventListener('click',async()=>{ if(!confirm('Excluir esta reserva e o histórico dela?')) return;
+    try{ await DB.remove('reservas', r.id); S.res=S.res.filter(x=>x.id!==r.id); S.rmov=S.rmov.filter(x=>x.reserva_id!==r.id); fecharModal(); render(); }catch(e){erro(e);} });
+}
+
+function formMovRes(id, tipo){
+  const r=S.res.find(x=>x.id===id), saldo=saldoRes(id);
+  const tit={deposito:'Guardar dinheiro',retirada:'Retirar dinheiro',ajuste:'Ajustar saldo'}[tipo];
+  const m = modal(`<div class="row"><h1 class="sp">${tit}</h1><button class="mbtn" data-close>✕</button></div>
+    <p class="mut small">${esc(r.banco)} · ${esc(r.nome)} · saldo atual <b>${brl(saldo)}</b></p>
+    <div class="two-col"><div><label>${tipo==='ajuste'?'Saldo correto hoje (R$)':'Valor (R$)'}</label><input class="inp" id="mvV" inputmode="decimal" placeholder="0,00" value="${tipo==='ajuste'?String(saldo).replace('.',','):''}"></div>
+    <div><label>Data</label><input class="inp" type="date" id="mvD" value="${todayISO()}"></div></div>
+    <label>Nota (opcional)</label><input class="inp" id="mvN" placeholder="${tipo==='retirada'?'ex: conserto da moto':'ex: sobra do mês'}">
+    ${tipo==='ajuste'?'<p class="small mut">Use quando o saldo do banco estiver diferente (rendimento, por exemplo). Não conta como gasto nem como guardado no mês.</p>':''}
+    <button class="btn full" style="margin-top:14px" id="mvOk">${tit}</button>`);
+  m.querySelector('[data-close]').onclick=()=>fecharModal();
+  setTimeout(()=>m.querySelector('#mvV').focus(),50);
+  m.querySelector('#mvOk').onclick=async()=>{
+    let v=num(m.querySelector('#mvV').value);
+    if (tipo==='ajuste') v=Math.round((v-saldo)*100)/100; else { if(!v) return toast('Informe o valor'); if(tipo==='retirada') v=-v; }
+    if (tipo==='ajuste' && !v) { fecharModal(); return; }
+    try{ S.rmov.push(N(await DB.insert('reservas_mov',{reserva_id:id,tipo,valor:v,data:m.querySelector('#mvD').value||todayISO(),nota:m.querySelector('#mvN').value.trim()||null})));
+      fecharModal(); render(); toast('Registrado ✓'); }catch(e){erro(e);}
+  };
+}
+
 function vMais(){
   return `<h1 style="margin-bottom:14px">Mais</h1>
   <div class="card"><h2>Exportar</h2><p class="small mut">Baixa uma planilha Excel com o mês atual, as contas, os lançamentos, a projeção de 12 meses e os projetos.</p>
@@ -362,8 +447,24 @@ function vMais(){
 }
 
 /* ---------- modais / formulários ---------- */
-function modal(html){ const m=document.createElement('div'); m.className='modal'; m.innerHTML=`<div class="sheet">${html}</div>`; m.addEventListener('click',e=>{ if(e.target===m) m.remove(); }); document.body.appendChild(m); return m; }
-const fecharModal = () => document.querySelectorAll('.modal').forEach(m=>m.remove());
+let ignorarPop=false;
+function modal(html){
+  const m=document.createElement('div'); m.className='modal'; m.innerHTML=`<div class="sheet">${html}</div>`;
+  m.addEventListener('click',e=>{ if(e.target===m) fecharModal(); });
+  if (!(history.state && history.state.modal)) history.pushState({...(history.state||{}), tab:S.tab, modal:1}, '');
+  document.body.appendChild(m); return m;
+}
+function fecharModal(porVoltar){
+  document.querySelectorAll('.modal').forEach(m=>m.remove());
+  if (!porVoltar) setTimeout(()=>{ if(!document.querySelector('.modal') && history.state && history.state.modal){ ignorarPop=true; history.back(); } },0);
+}
+function irPara(tab){ if(tab===S.tab) return; S.tab=tab; history.pushState({tab}, ''); render(); scrollTo(0,0); }
+function voltar(){ if (history.state && history.state.tab && history.length>1 && S.tab!=='home') history.back(); else { S.tab='home'; history.replaceState({tab:'home'},''); render(); } }
+addEventListener('popstate', e=>{
+  if (ignorarPop){ ignorarPop=false; return; }
+  if (document.querySelector('.modal')){ fecharModal(true); return; }
+  const st=e.state||{}; S.tab=st.tab||'home'; render(); scrollTo(0,0);
+});
 const dl = `<datalist id="cats">${CATEGORIAS.map(c=>`<option value="${c}">`).join('')}</datalist>`;
 
 function formLanc(l={}){
@@ -381,7 +482,7 @@ function formLanc(l={}){
     ${novo?'<p class="small mut" style="text-align:center;margin-bottom:0">Conta que se repete todo mês? <a href="#" id="fRec" style="color:#a78bfa">Cadastre como conta fixa/parcelada</a></p>':''}`);
   let t=tipo;
   m.querySelector('#fTipo').onclick=e=>{ const b=e.target.closest('button'); if(!b) return; t=b.dataset.v; m.querySelectorAll('#fTipo button').forEach(x=>x.classList.toggle('on',x===b)); m.querySelector('#fPagoT').textContent=t==='receita'?'Já recebi':'Já paguei'; };
-  m.querySelector('[data-close]').onclick=fecharModal;
+  m.querySelector('[data-close]').onclick=()=>fecharModal();
   m.querySelector('#fRec')?.addEventListener('click',e=>{e.preventDefault();fecharModal();formRec({tipo:t});});
   m.querySelector('#fSave').onclick=async()=>{
     const row={tipo:t, descricao:m.querySelector('#fDesc').value.trim(), valor:num(m.querySelector('#fVal').value), data:m.querySelector('#fData').value,
@@ -417,7 +518,7 @@ function formRec(r={}){
     <div class="row" style="margin-top:16px">${novo?'':'<button class="btn red" id="rDel">Excluir</button>'}<span class="sp"></span><button class="btn" id="rSave">Salvar</button></div>
     ${novo?'':`<div class="row" style="margin-top:10px">${nat==='parcelado'?'<button class="btn sec" style="flex:1" id="rAnt">Antecipar parcelas</button>':''}<button class="btn sec" style="flex:1" id="rNV">Novo valor a partir de ${shortIdx(S.month)}</button></div>`}`);
   let t=tipo, n=nat;
-  m.querySelector('[data-close]').onclick=fecharModal;
+  m.querySelector('[data-close]').onclick=()=>fecharModal();
   m.querySelector('#rAnt')?.addEventListener('click',()=>{fecharModal();formAntecipar(r);});
   m.querySelector('#rNV')?.addEventListener('click',()=>{fecharModal();formNovoValor(r);});
   const seg=(id,cb)=>m.querySelector(id).onclick=e=>{const b=e.target.closest('button'); if(!b) return; m.querySelectorAll(id+' button').forEach(x=>x.classList.toggle('on',x===b)); cb(b.dataset.v);};
@@ -449,7 +550,7 @@ function abrirItemRec(id){
     ${r.natureza==='parcelado'?'<button class="btn sec full" style="margin-top:10px" id="pAnt">Antecipar parcelas</button>':''}
     <button class="btn sec full" style="margin-top:10px" id="pNV">Mudar o valor a partir deste mês</button>
     <button class="btn sec full" style="margin-top:10px" id="pEdit">Editar a conta (todos os meses)</button>`);
-  m.querySelector('[data-close]').onclick=fecharModal;
+  m.querySelector('[data-close]').onclick=()=>fecharModal();
   m.querySelector('#pEdit').onclick=()=>{fecharModal();formRec(r);};
   m.querySelector('#pAnt')?.addEventListener('click',()=>{fecharModal();formAntecipar(r);});
   m.querySelector('#pNV').onclick=()=>{fecharModal();formNovoValor(r);};
@@ -478,7 +579,7 @@ function formAntecipar(r){
   const nEl=m.querySelector('#aN'), vEl=m.querySelector('#aV');
   const upd=()=>{ const n=Math.max(1,Math.min(disp,parseInt(nEl.value)||1)); m.querySelector('#aRes').innerHTML=`Depois disso a conta passa a terminar em <b class="in">${shortIdx(e-n)}</b>.`; };
   nEl.oninput=()=>{ const n=Math.max(1,Math.min(disp,parseInt(nEl.value)||1)); vEl.value=String(Math.round(n*r.valor*100)/100).replace('.',','); upd(); }; upd();
-  m.querySelector('[data-close]').onclick=fecharModal;
+  m.querySelector('[data-close]').onclick=()=>fecharModal();
   m.querySelector('#aOk').onclick=async()=>{
     const n=Math.max(1,Math.min(disp,parseInt(nEl.value)||1)), v=num(vEl.value), d=m.querySelector('#aD').value||todayISO();
     const obs=`Antecipou ${n} parcela(s) em ${d.split('-').reverse().join('/')} (${brl(v)})`;
@@ -499,7 +600,7 @@ function formNovoValor(r){
     <label>Vale a partir de</label><input class="inp" type="month" id="nM" value="${monthInputOfIdx(M)}">
     <p class="small mut">Os meses anteriores continuam com o valor antigo.</p>
     <button class="btn full" style="margin-top:8px" id="nOk">Salvar novo valor</button>`);
-  m.querySelector('[data-close]').onclick=fecharModal;
+  m.querySelector('[data-close]').onclick=()=>fecharModal();
   m.querySelector('#nOk').onclick=async()=>{
     const v=num(m.querySelector('#nV').value), mv=m.querySelector('#nM').value; if(!v||!mv) return toast('Preencha valor e mês');
     const A=idxOf(mv+'-01'), e=recFim(r);
@@ -538,7 +639,7 @@ function formMeta(mt={}){
     <label>Cor</label><div class="row">${CORES.slice(0,8).map(c=>`<button type="button" class="chk" data-cor="${c}" style="background:${c};border-color:${(mt.cor||'#22c55e')===c?'#fff':c}"></button>`).join('')}</div>
     <div class="row" style="margin-top:16px">${novo?'':'<button class="btn red" id="mDel">Excluir</button>'}<span class="sp"></span><button class="btn" id="mSave">Salvar</button></div>`);
   let cor=mt.cor||'#22c55e';
-  m.querySelector('[data-close]').onclick=fecharModal;
+  m.querySelector('[data-close]').onclick=()=>fecharModal();
   m.querySelectorAll('[data-cor]').forEach(b=>b.onclick=()=>{cor=b.dataset.cor; m.querySelectorAll('[data-cor]').forEach(x=>x.style.borderColor=x.dataset.cor===cor?'#fff':x.dataset.cor);});
   m.querySelector('#mSave').onclick=async()=>{ const row={nome:m.querySelector('#mNome').value.trim(), valor_alvo:num(m.querySelector('#mAlvo').value), prazo:m.querySelector('#mPrazo').value||null, cor};
     if(!row.nome||!row.valor_alvo) return toast('Preencha nome e valor');
@@ -553,7 +654,7 @@ function formAporte(id){
     <div class="two-col"><div><label>Valor (R$)</label><input class="inp" id="aVal" inputmode="decimal" placeholder="0,00"></div><div><label>Data</label><input class="inp" type="date" id="aData" value="${todayISO()}"></div></div>
     <div class="row" style="margin-top:14px"><button class="btn red" id="aOut">Retirar</button><span class="sp"></span><button class="btn" id="aIn">Guardar</button></div>
     ${hist.length?`<h2 style="margin-top:18px">Últimos movimentos</h2>${hist.map(a=>`<div class="item"><span class="sp small">${fmtDia(parseDate(a.data))}/${a.data.slice(0,4)}</span><span class="${a.valor>=0?'in':'out'}">${brl(a.valor)}</span></div>`).join('')}`:''}`);
-  m.querySelector('[data-close]').onclick=fecharModal;
+  m.querySelector('[data-close]').onclick=()=>fecharModal();
   const go=async s=>{ const v=num(m.querySelector('#aVal').value); if(!v) return toast('Informe o valor');
     try{ S.apo.push(N(await DB.insert('aportes',{meta_id:id, valor:s*v, data:m.querySelector('#aData').value||todayISO()}))); fecharModal(); render(); toast('Registrado ✓'); }catch(e){erro(e);} };
   m.querySelector('#aIn').onclick=()=>go(1); m.querySelector('#aOut').onclick=()=>go(-1);
@@ -605,20 +706,25 @@ function exportar(){
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(S.lan.slice().sort((a,b)=>a.data.localeCompare(b.data)).map(l=>({Data:l.data,Descrição:l.descricao,Tipo:l.tipo,Categoria:l.categoria,Forma:l.forma,Valor:l.tipo==='receita'?l.valor:-l.valor,Situação:l.pago?'OK':'Pendente'}))), 'Lançamentos');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet([...Array(12)].map((_,i)=>{const x=totais(M+i);return {Mês:shortIdx(M+i),Entradas:x.entradas,Saídas:x.saidas,'Fixas':x.fixas,'Parcelas':x.parcelas,'Variáveis':x.variaveis,Sobra:x.sobra};})), 'Projeção 12 meses');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(S.metas.map(m=>({Projeto:m.nome,Objetivo:m.valor_alvo,Guardado:guardadoMeta(m.id),Prazo:m.prazo||''}))), 'Projetos');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(S.res.map(r=>({Banco:r.banco,Reserva:r.nome,Saldo:saldoRes(r.id)}))), 'Guardado');
   XLSX.writeFile(wb, `financeiro-${monthInputOfIdx(M)}.xlsx`);
 }
 
 /* ---------- eventos ---------- */
 document.addEventListener('click', async e=>{
   const dd=$('#dd'); if(dd && !e.target.closest('.menuwrap')) dd.classList.remove('open');
-  const tab=e.target.closest('[data-tab]'); if(tab){ S.tab=tab.dataset.tab; render(); scrollTo(0,0); return; }
+  const tab=e.target.closest('[data-tab]'); if(tab && !tab.closest('.modal')){ irPara(tab.dataset.tab); return; }
   const el=e.target.closest('[data-a]'); if(!el || el.closest('.modal')) return;
   const a=el.dataset.a, id=el.dataset.id, k=el.dataset.k;
   if (a==='menu'){ $('#dd').classList.toggle('open'); return; }
   if (a==='toggle'){ e.stopPropagation(); return toggle(k,id); }
   if (a==='mes-'){ S.month--; return render(); }
   if (a==='mes+'){ S.month++; return render(); }
-  if (a==='novo') return S.tab==='contas'?formRec():S.tab==='metas'?formMeta():formLanc();
+  if (a==='novo') return S.tab==='contas'?formRec():S.tab==='metas'?formMeta():S.tab==='guardado'?formReserva():formLanc();
+  if (a==='nova-res') return formReserva();
+  if (a==='editar-res') return formReserva(S.res.find(x=>x.id===id));
+  if (a==='mov-res') return formMovRes(id, el.dataset.t);
+  if (a==='voltar') return voltar();
   if (a==='abrir') return k==='lan'?formLanc(S.lan.find(x=>x.id===id)):abrirItemRec(id);
   if (a==='editar-rec') return formRec(S.rec.find(x=>x.id===id));
   if (a==='nova-rec') return formRec();
@@ -678,5 +784,6 @@ async function iniciar(){
   const {data} = await sb.auth.getSession();
   if (!data.session) telaLogin();
 }
+history.replaceState({tab:S.tab}, '');
 if ('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
 iniciar();
