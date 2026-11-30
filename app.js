@@ -302,7 +302,7 @@ function linhaItem(i, comCheck=true){
                else if(i.parc.restantes!=null) tags.push(`<span class="tag p">${i.parc.restantes===0?'última':'até '+shortIdx(i.parc.fim)}</span>`); }
   if (i.k==='rec' && i.r.frequencia && i.r.frequencia!=='mensal') tags.push(`<span class="tag">${FREQ[i.r.frequencia][0]}</span>`);
   const fo = i.k==='lan' ? i.l.forma : i.k==='rec' ? i.r.forma : null;
-  if (i.tipo==='reserva'||i.tipo==='retirada') { if(i.banco) tags.push(`<span class="tag" style="background:#0f2a1a;color:#86efac">${i.tipo==='reserva'?'→':'←'} ${esc(i.banco)}</span>`); }
+  if (i.tipo==='reserva'||i.tipo==='retirada') { if(i.banco) tags.push(`<span class="tag" style="background:#0f2a1a;color:#86efac">${esc(i.banco==='Banco do Brasil'?'BB':i.banco)}</span>`); }
   else if (fo && fo!=='Crédito') tags.push(`<span class="tag">${(FORMAS.find(f=>f[0]===fo)||['',''])[1]} ${esc(fo)}</span>`);
   if (i.cart) { const c=cartao(i.cart); tags.push(`<span class="tag">💳 ${esc(c.nome)}</span>`); comCheck=false; }
   if (tags.length>1) tags.length=1;
@@ -331,7 +331,7 @@ function vHome(){
       .map(([n,t,d,ac])=>`<div class="item" data-a="${ac}"><span class="chk" style="font-weight:800">${n}</span><div class="sp"><div class="t">${t}</div><div class="small mut">${d}</div></div><span class="mut">›</span></div>`).join('')}
     </div>`;
   const uso = t.entradas>0 ? Math.min(100, Math.round(t.saidas/t.entradas*100)) : 0;
-  const pend = it.filter(i=>!i.pago);
+  const pend = it.filter(i=>!i.pago), feitos = it.filter(i=>i.pago);
   const parcelados = S.rec.filter(r=>r.ativo && r.natureza==='parcelado' && (recFim(r)===null || recFim(r)>=M) && idxOf(r.inicio)<=M+12)
     .map(r=>({r, pi:parcInfo(r, Math.max(M, idxOf(r.inicio)))})).sort((a,b)=>(a.pi.fim??1e9)-(b.pi.fim??1e9));
   return seletorMes() + `
@@ -358,8 +358,8 @@ function vHome(){
   </div>
   <div class="grid two">
     <div class="card">
-      <h2>Pendentes do mês (${pend.length})</h2>
-      ${pend.length ? pend.map(i=>linhaItem(i)).join('') : '<div class="empty">Tudo pago e recebido neste mês ✓</div>'}
+      ${cabecalhoSec('pend', `Pendentes (${pend.length})`, pend.length?brl(r2(pend.reduce((s,i)=>s+(i.tipo==='receita'?0:i.valor),0)))+' a pagar/guardar':'')}
+      ${secAberta('pend') ? (pend.length ? pend.map(i=>linhaItem(i)).join('') : '<div class="empty">Tudo pago, recebido e guardado neste mês ✓</div>') : ''}
     </div>
     <div class="card">
       <h2>Parcelas em andamento</h2>
@@ -373,16 +373,20 @@ function vHome(){
         : '<div class="empty">Nenhum parcelamento.</div>'}
     </div>
   </div>
-  <div class="card">
-    <h2>Próximos 12 meses</h2>
-    <div class="chartbox" style="height:260px"><canvas id="cProj"></canvas></div>
-    <div class="small mut" style="margin-top:8px">Verde: entrada · vermelho: saída · verde escuro: reserva · linha: sobra livre. Conforme as parcelas terminam, a sobra sobe.</div>
-  </div>
   ${S.res.length?`<div class="card" data-tab="guardado" style="cursor:pointer"><div class="row"><h2 class="sp" style="margin:0">Dinheiro guardado</h2><b class="in">${brl(totalGuardado())}</b></div>
     <div class="legend">${porBanco().map(([b,v])=>`<span><i style="background:${corBanco(b)}"></i>${esc(b)} ${brl(v)}</span>`).join('')}</div></div>`:''}
   ${S.metas.length?`<div class="card"><h2>Projetos</h2>${S.metas.map(cardMetaMini).join('')}</div>`:''}
-  <div class="card"><h2>Todos os itens de ${labelIdx(M)}</h2>${it.length?it.map(i=>linhaItem(i)).join(''):'<div class="empty">Nada neste mês.</div>'}</div>`;
+  <div class="card concl">
+    ${cabecalhoSec('conc', `Concluídos (${feitos.length})`, feitos.length?'pagos, recebidos e guardados':'')}
+    ${secAberta('conc') ? (feitos.length ? feitos.map(i=>linhaItem(i)).join('') : '<div class="empty">Nada concluído ainda neste mês.</div>') : ''}
+  </div>`;
 }
+const SEC_PADRAO = {pend:true, conc:false};
+function secAberta(k){ try{ const v=JSON.parse(localStorage.getItem('fin_secoes')||'{}'); return k in v ? v[k] : SEC_PADRAO[k]; }catch{ return SEC_PADRAO[k]; } }
+function alternarSec(k){ let v={}; try{ v=JSON.parse(localStorage.getItem('fin_secoes')||'{}'); }catch{} v[k]=!secAberta(k); try{ localStorage.setItem('fin_secoes',JSON.stringify(v)); }catch{} render(); }
+const cabecalhoSec = (k, titulo, sub) => `<button class="sechd" data-a="sec" data-v="${k}" aria-expanded="${secAberta(k)}">
+  <span class="sp"><span class="sectit">${titulo}</span>${sub?`<span class="small mut secsub">${sub}</span>`:''}</span>
+  <span class="seta ${secAberta(k)?'on':''}">⌄</span></button>`;
 function cardMetaMini(m){ const g=guardadoMeta(m.id), p=Math.min(100,Math.round(g/m.valor_alvo*100));
   return `<div class="item" data-a="aporte" data-id="${m.id}"><div class="sp"><div class="row"><span class="t">${esc(m.nome)}</span><span class="sp"></span><span class="small">${brl(g)} / ${brl(m.valor_alvo)}</span></div>
   <div class="pbar"><i style="width:${p}%;background:${esc(m.cor||'#22c55e')}"></i></div></div></div>`; }
@@ -1063,6 +1067,7 @@ document.addEventListener('click', async e=>{
   const a=el.dataset.a, id=el.dataset.id, k=el.dataset.k;
   if (a==='menu'){ $('#dd').classList.toggle('open'); return; }
   if (a==='toggle'){ e.stopPropagation(); return toggle(k,id); }
+  if (a==='sec') return alternarSec(el.dataset.v);
   if (a==='mes-pick') return escolherMes();
   if (a==='mes-hoje'){ S.month=mesAtualIdx(); return render(); }
   if (a==='mes-'){ S.month--; return render(); }
