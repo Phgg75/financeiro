@@ -340,14 +340,13 @@ function vHome(){
     <div class="card hero">
       <div class="mut small">Disponível agora</div>
       <div class="big ${t.disponivel>=0?'in':'out'}">${brl(t.disponivel)}</div>
-      <div class="small mut" style="margin:-6px 0 12px">Conta só o que está em Concluídos. Se concluir tudo do mês: <b class="${t.sobra>=0?'in':'out'}">${brl(t.sobra)}</b></div>
       <div class="kpis">
         <div class="kpi"><span class="small mut">Recebido</span><b class="in">${brl(t.recebido)}</b></div>
         <div class="kpi"><span class="small mut">Pago</span><b class="out">${brl(t.pago)}</b></div>
         <div class="kpi"><span class="small mut">Guardado</span><b class="res">${brl(t.guardadoFeito)}</b></div>
         <div class="kpi"><span class="small mut">A receber</span><b class="mut">${brl(t.aReceber)}</b></div>
       </div>
-      <div class="small mut" style="margin-top:10px">Ainda falta pagar <b class="warn">${brl(t.aPagar)}</b>${t.aGuardar>0?` e guardar <b class="res">${brl(t.aGuardar)}</b>`:''}.</div>
+      <div class="small mut" style="margin-top:10px">Ainda falta pagar <b class="warn">${brl(t.aPagar)}</b></div>
     </div>
     <div class="card">
       <h2>Como está o mês</h2>
