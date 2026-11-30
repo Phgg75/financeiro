@@ -38,6 +38,9 @@ h2{font-size:15px;margin:0 0 10px;color:var(--mut);font-weight:600;text-transfor
 .hero .big{font-size:34px;font-weight:800;letter-spacing:-.02em;margin:4px 0 10px}
 .kpis{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .kpi{background:var(--card2);border-radius:12px;padding:10px 12px}
+.kpis.k3{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.kpis.k3 .kpi{padding:8px}
+.kpis.k3 .kpi b{font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .kpi b{display:block;font-size:17px}
 .bar{height:8px;background:var(--card2);border-radius:99px;overflow:hidden;margin-top:12px}
 .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--in),var(--warn),var(--out))}
@@ -47,6 +50,21 @@ h2{font-size:15px;margin:0 0 10px;color:var(--mut);font-weight:600;text-transfor
 .item:last-child{border-bottom:0}
 .item .t{font-weight:600}
 .item .v{font-weight:700;white-space:nowrap;text-align:right}
+.cats{display:flex;flex-wrap:wrap;gap:6px}
+.cat{background:var(--card2);border:1px solid var(--line);border-radius:99px;padding:7px 12px;cursor:pointer;font-size:13px;display:inline-flex;align-items:center;gap:6px}
+.cat i{width:9px;height:9px;border-radius:50%;display:inline-block}
+.cat.on{border-color:#a78bfa;background:#2a2147;font-weight:700}
+.cat.add{border-style:dashed;color:#a78bfa}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;vertical-align:1px}
+.chk.ghost{border-color:transparent;cursor:default}
+.mpick{background:none;border:0;cursor:pointer;font-weight:700;font-size:17px;padding:8px;border-radius:10px}
+.mpick:hover{background:var(--card2)}
+.hoje{background:#2a2147;color:#c4b5fd;border:0;border-radius:99px;padding:6px 14px;cursor:pointer;font-size:12.5px;font-weight:600}
+.mgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.mgrid button{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:14px 0;cursor:pointer;font-weight:600;text-transform:capitalize}
+.mgrid button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.mgrid button.cur:not(.on){border-color:#a78bfa;color:#c4b5fd}
+select.inp{appearance:auto}
 .ed{background:none;border:1px solid var(--line);color:var(--mut);border-radius:9px;width:32px;height:32px;flex:none;cursor:pointer;font-size:15px}
 .ed:hover{color:var(--txt)}
 .chk{width:26px;height:26px;border-radius:8px;border:2px solid var(--line);display:grid;place-items:center;flex:none;cursor:pointer;background:none}

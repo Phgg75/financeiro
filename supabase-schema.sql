@@ -114,3 +114,33 @@ drop policy if exists "dono" on public.reservas;
 drop policy if exists "dono" on public.reservas_mov;
 create policy "dono" on public.reservas for all to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
 create policy "dono" on public.reservas_mov for all to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+
+-- Cartões de crédito, faturas pagas, categorias e frequência
+create table if not exists public.cartoes (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  nome text not null, cor text default '#7c5cff',
+  dia_fechamento int not null check (dia_fechamento between 1 and 31),
+  dia_vencimento int not null check (dia_vencimento between 1 and 31),
+  limite numeric(12,2), ativo boolean not null default true,
+  created_at timestamptz not null default now()
+);
+create table if not exists public.faturas_pagas (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  cartao_id uuid not null references public.cartoes(id) on delete cascade,
+  mes date not null, valor numeric(12,2) not null, pago_em date not null default current_date,
+  created_at timestamptz not null default now(), unique (cartao_id, mes)
+);
+create table if not exists public.categorias (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  nome text not null, cor text not null default '#94a3b8',
+  created_at timestamptz not null default now(), unique (user_id, nome)
+);
+alter table public.recorrencias add column if not exists frequencia text not null default 'mensal'
+  check (frequencia in ('mensal','semanal','quinzenal','bimestral','trimestral','semestral','anual'));
+alter table public.recorrencias add column if not exists dia_semana int check (dia_semana between 0 and 6);
+alter table public.recorrencias add column if not exists cartao_id uuid references public.cartoes(id) on delete set null;
+alter table public.lancamentos add column if not exists cartao_id uuid references public.cartoes(id) on delete set null;
+-- (índices e políticas RLS "dono" iguais às demais tabelas)
