@@ -345,7 +345,7 @@ function vHome(){
       <div class="kpis">
         <div class="kpi"><span class="small mut">Recebido</span><b class="in">${brl(t.recebido)}</b></div>
         <div class="kpi"><span class="small mut">Pago</span><b class="out">${brl(t.pago)}</b></div>
-        <div class="kpi"><span class="small mut">Guardado</span><b class="res">${brl(t.guardadoFeito)}</b></div>
+        <div class="kpi" data-tab="guardado" style="cursor:pointer"><span class="small mut">Guardado${t.guardadoFeito>0?` <span class="res">+${brl(t.guardadoFeito)} no mês</span>`:''}</span><b class="res">${brl(totalGuardado())}</b></div>
         <div class="kpi"><span class="small mut">A receber</span><b class="mut">${brl(t.aReceber)}</b></div>
       </div>
       <div class="small mut" style="margin-top:10px">Ainda falta pagar <b class="warn">${brl(t.aPagar)}</b></div>
@@ -354,7 +354,7 @@ function vHome(){
       <h2>Como está o mês</h2>
       <div class="chartbox"><canvas id="cDonut"></canvas></div>
       <div class="small mut" style="text-align:center;margin-top:8px">Do que já foi recebido: <b class="in">${brl(t.recebido)}</b></div>
-      <div class="legend" style="justify-content:center"><span><i style="background:#ef4444"></i>Pago ${brl(t.pago)}</span><span><i style="background:#15803d"></i>Guardado ${brl(t.guardadoFeito)}</span><span><i style="background:#22c55e"></i>Disponível ${brl(Math.max(0,t.disponivel))}</span></div>
+      <div class="legend" style="justify-content:center"><span><i style="background:#ef4444"></i>Pago ${brl(t.pago)}</span><span><i style="background:#15803d"></i>Guardado no mês ${brl(t.guardadoFeito)}</span><span><i style="background:#22c55e"></i>Disponível ${brl(Math.max(0,t.disponivel))}</span></div>
     </div>
   </div>
   <div class="grid two">
@@ -398,7 +398,7 @@ function desenharGraficos(){
   const M=S.month, t0=totais(M);
   const d = $('#cDonut');
   if (d){
-    const fatias=[['Já pago',t0.pago,'#ef4444'],['Guardado',Math.max(0,t0.guardadoFeito),'#15803d'],['Disponível',Math.max(0,t0.disponivel),'#22c55e']].filter(f=>f[1]>0);
+    const fatias=[['Já pago',t0.pago,'#ef4444'],['Guardado no mês',Math.max(0,t0.guardadoFeito),'#15803d'],['Disponível',Math.max(0,t0.disponivel),'#22c55e']].filter(f=>f[1]>0);
     if (!fatias.length){ d.parentElement.innerHTML='<div class="empty">Nada concluído ainda neste mês.<br>Marque o salário como recebido para começar.</div>'; }
     else S.charts.d = new Chart(d,{type:'pie',data:{labels:fatias.map(f=>f[0]),datasets:[{data:fatias.map(f=>f[1]),backgroundColor:fatias.map(f=>f[2]),borderColor:'#15151c',borderWidth:fatias.length>1?2:0}]},
       options:{maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>{ const tot=fatias.reduce((s,f)=>s+f[1],0); return `${c.label}: ${brl(c.raw)} (${Math.round(c.raw/tot*100)}%)`; }}}}}});
