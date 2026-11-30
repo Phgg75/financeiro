@@ -234,7 +234,8 @@ function totais(M){
   const ap=S.apo.filter(x=>idxOf(x.data)===M).reduce((s,x)=>s+x.valor,0); t.reserva+=ap; t.guardadoFeito+=ap;
   t.sobra = t.entradas - t.saidas - t.reserva; t.guardado=t.reserva; t.livre=t.sobra; t.aPagar = t.saidas - t.pago;
   t.aGuardar = t.reserva - t.guardadoFeito;
-  t.disponivel = t.entradas - t.pago - t.guardadoFeito;   // começa com tudo que entra e desconta o que já foi pago/guardado
+  t.disponivel = t.recebido - t.pago - t.guardadoFeito;   // só o que foi concluído: recebido − pago − guardado
+  t.aReceber = t.entradas - t.recebido;
   Object.keys(t).forEach(k=>t[k]=r2(t[k]));
   return t;
 }
@@ -337,22 +338,21 @@ function vHome(){
   return seletorMes() + `
   <div class="grid two">
     <div class="card hero">
-      <div class="mut small">Disponível no mês</div>
+      <div class="mut small">Disponível agora</div>
       <div class="big ${t.disponivel>=0?'in':'out'}">${brl(t.disponivel)}</div>
-      <div class="small mut" style="margin:-6px 0 12px">Depois de pagar e guardar tudo: <b class="${t.sobra>=0?'in':'out'}">${brl(t.sobra)}</b></div>
+      <div class="small mut" style="margin:-6px 0 12px">Conta só o que está em Concluídos. Se concluir tudo do mês: <b class="${t.sobra>=0?'in':'out'}">${brl(t.sobra)}</b></div>
       <div class="kpis">
-        <div class="kpi"><span class="small mut">Entradas</span><b class="in">${brl(t.entradas)}</b></div>
-        <div class="kpi"><span class="small mut">Já pago</span><b class="out">${brl(t.pago)}</b></div>
+        <div class="kpi"><span class="small mut">Recebido</span><b class="in">${brl(t.recebido)}</b></div>
+        <div class="kpi"><span class="small mut">Pago</span><b class="out">${brl(t.pago)}</b></div>
         <div class="kpi"><span class="small mut">Guardado</span><b class="res">${brl(t.guardadoFeito)}</b></div>
-        <div class="kpi"><span class="small mut">Falta pagar</span><b class="warn">${brl(t.aPagar)}</b></div>
+        <div class="kpi"><span class="small mut">A receber</span><b class="mut">${brl(t.aReceber)}</b></div>
       </div>
-      ${t.entradas>0?`<div class="bar" style="display:flex"><i style="width:${Math.min(100,t.pago/t.entradas*100)}%;background:#ef4444"></i><i style="width:${Math.max(0,Math.min(100-Math.min(100,t.pago/t.entradas*100),t.guardadoFeito/t.entradas*100))}%;background:#15803d"></i></div>
-      <div class="small mut" style="margin-top:6px">${Math.round(Math.max(0,t.disponivel)/t.entradas*100)}% ainda disponível${t.aGuardar>0?` · falta guardar ${brl(t.aGuardar)}`:''}</div>`:''}
+      <div class="small mut" style="margin-top:10px">Ainda falta pagar <b class="warn">${brl(t.aPagar)}</b>${t.aGuardar>0?` e guardar <b class="res">${brl(t.aGuardar)}</b>`:''}.</div>
     </div>
     <div class="card">
       <h2>Como está o mês</h2>
       <div class="chartbox"><canvas id="cDonut"></canvas></div>
-      <div class="small mut" style="text-align:center;margin-top:8px">Das entradas de <b class="in">${brl(t.entradas)}</b></div>
+      <div class="small mut" style="text-align:center;margin-top:8px">Do que já foi recebido: <b class="in">${brl(t.recebido)}</b></div>
       <div class="legend" style="justify-content:center"><span><i style="background:#ef4444"></i>Pago ${brl(t.pago)}</span><span><i style="background:#15803d"></i>Guardado ${brl(t.guardadoFeito)}</span><span><i style="background:#22c55e"></i>Disponível ${brl(Math.max(0,t.disponivel))}</span></div>
     </div>
   </div>
@@ -398,7 +398,7 @@ function desenharGraficos(){
   const d = $('#cDonut');
   if (d){
     const fatias=[['Já pago',t0.pago,'#ef4444'],['Guardado',Math.max(0,t0.guardadoFeito),'#15803d'],['Disponível',Math.max(0,t0.disponivel),'#22c55e']].filter(f=>f[1]>0);
-    if (!fatias.length){ d.parentElement.innerHTML='<div class="empty">Nada lançado neste mês.</div>'; }
+    if (!fatias.length){ d.parentElement.innerHTML='<div class="empty">Nada concluído ainda neste mês.<br>Marque o salário como recebido para começar.</div>'; }
     else S.charts.d = new Chart(d,{type:'pie',data:{labels:fatias.map(f=>f[0]),datasets:[{data:fatias.map(f=>f[1]),backgroundColor:fatias.map(f=>f[2]),borderColor:'#15151c',borderWidth:fatias.length>1?2:0}]},
       options:{maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>{ const tot=fatias.reduce((s,f)=>s+f[1],0); return `${c.label}: ${brl(c.raw)} (${Math.round(c.raw/tot*100)}%)`; }}}}}});
   }
