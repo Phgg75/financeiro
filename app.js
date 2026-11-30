@@ -292,7 +292,7 @@ function linhaItem(i, comCheck=true){
     const quando=`vence ${fmtDia(i.data)}`, estado=i.pago?'paga':'a pagar';
     return `<div class="item ${i.pago?'done':''}" data-a="abrir" data-k="fat" data-id="${i.id}">
       <button class="chk ${i.pago?'on':''}" data-a="toggle" data-k="fat" data-id="${i.id}" aria-label="Marcar fatura como paga">${i.pago?'✓':''}</button>
-      <div class="sp"><div class="t"><span class="dot" style="background:${esc(i.c.cor)}"></span>${esc(i.desc)}</div><div class="small mut">${quando} · ${estado} <span class="tag">💳 ${i.its.length} ${i.its.length>1?'itens':'item'}</span></div></div>
+      <div class="sp"><div class="t"><span class="dot" style="background:${esc(i.c.cor)}"></span>${esc(i.desc)}</div><div class="meta"><span>${quando} · ${estado}</span><span class="tag">💳 ${i.its.length} ${i.its.length>1?'itens':'item'}</span></div></div>
       <div class="v out">− ${brl(i.valor)}</div>
       <button class="ed" data-a="abrir" data-k="fat" data-id="${i.id}" aria-label="Ver fatura">›</button></div>`;
   }
@@ -310,7 +310,7 @@ function linhaItem(i, comCheck=true){
   const sinal = i.tipo==='receita'?'+':i.tipo==='reserva'?'→':i.tipo==='retirada'?'←':'−';
   return `<div class="item ${i.pago&&!i.cart&&i.k!=='mov'?'done':''}" data-a="abrir" data-k="${i.k}" data-id="${i.id}">
     ${comCheck?`<button class="chk ${i.pago?'on':''}" data-a="toggle" data-k="${i.k}" data-id="${i.id}" aria-label="Marcar como feito">${i.pago?'✓':''}</button>`:'<span class="chk ghost"></span>'}
-    <div class="sp"><div class="t"><span class="dot" style="background:${COR_T[i.tipo]||'#94a3b8'}"></span>${esc(i.desc)}</div><div class="small mut">${quando} · ${estado} ${tags.join('')}</div></div>
+    <div class="sp"><div class="t"><span class="dot" style="background:${COR_T[i.tipo]||'#94a3b8'}"></span>${esc(i.desc)}</div><div class="meta"><span>${quando} · ${estado}</span>${tags.join('')}</div></div>
     <div class="v ${cls}">${sinal} ${brl(i.valor)}</div>
     <button class="ed" data-a="editar-item" data-k="${i.k}" data-id="${i.id}" aria-label="Editar ou excluir">✎</button></div>`;
 }
@@ -363,8 +363,8 @@ function vHome(){
         const pct = pi.n && pi.total ? Math.round(pi.n/pi.total*100) : null;
         const restVal = pi.restantes!=null ? (pi.restantes+1)*r.valor : null;
         return `<div class="item" data-a="editar-rec" data-id="${r.id}"><div class="sp">
-          <div class="row"><span class="t">${esc(rotulo(r.tipo,r.descricao))}${r.cartao_id&&cartao(r.cartao_id)?` <span class="tag">💳 ${esc(cartao(r.cartao_id).nome)}</span>`:''}</span><span class="sp"></span><span class="small">${brl(r.valor)}/mês</span></div>
-          <div class="small mut">${pi.n&&pi.total?`parcela ${pi.n} de ${pi.total} · `:''}${pi.fim!=null?`termina em ${shortIdx(pi.fim)}`:'sem fim definido'}${restVal!=null?` · resta ${brl(restVal)}`:''}</div>
+          <div class="row"><span class="t sp">${esc(rotulo(r.tipo,r.descricao))}${r.cartao_id&&cartao(r.cartao_id)?` <span class="tag">💳 ${esc(cartao(r.cartao_id).nome)}</span>`:''}</span><span class="sp"></span><span class="small">${brl(r.valor)}/mês</span></div>
+          <div class="meta"><span>${pi.n&&pi.total?`${pi.n} de ${pi.total} · `:''}${pi.fim!=null?`até ${shortIdx(pi.fim)}`:'sem fim definido'}${restVal!=null?` · resta ${brl(restVal)}`:''}</span></div>
           ${pct!=null?`<div class="pbar"><i style="width:${pct}%"></i></div>`:''}</div></div>`;}).join('')
         : '<div class="empty">Nenhum parcelamento.</div>'}
     </div>
@@ -411,25 +411,25 @@ function desenharGraficos(){
 
 function vContas(){
   const grupos = [
-    ['Entradas recorrentes', r=>r.tipo==='receita'],
-    ['Gastos fixos / recorrentes', r=>r.tipo==='despesa' && r.natureza==='fixo'],
+    ['Entradas', r=>r.tipo==='receita'],
+    ['Gastos fixos', r=>r.tipo==='despesa' && r.natureza==='fixo'],
     ['Parcelamentos', r=>r.tipo==='despesa' && r.natureza==='parcelado'],
-    ['Reservas programadas', r=>r.tipo==='reserva']];
+    ['Reservas', r=>r.tipo==='reserva']];
   const M=S.month;
   const linha = r => { const fim=recFim(r), pi=parcInfo(r,Math.max(M,idxOf(r.inicio))); const acabou = fim!=null && fim<M;
     const c = r.cartao_id && cartao(r.cartao_id);
     const dia = c ? `fatura ${esc(c.nome)} (dia ${c.dia_vencimento})` : r.frequencia==='semanal' ? `toda ${DSEM[r.dia_semana??1]}` : r.regra_dia==='dia_util' ? `${r.dia||5}º dia útil` : (r.dia?`dia ${r.dia}`:'sem dia');
     return `<div class="item" data-a="editar-rec" data-id="${r.id}" style="${!r.ativo||acabou?'opacity:.45':''}"><div class="sp">
       <div class="t"><span class="dot" style="background:${COR_T[r.tipo]}"></span>${esc(rotulo(r.tipo,r.descricao))}</div>
-      <div class="small mut">${dia}${r.tipo==='reserva'&&r.banco?` · → ${esc(r.banco)}`:r.forma?` · ${esc(r.forma)}${r.banco?' '+esc(r.banco):''}`:''}
+      <div class="meta"><span>${dia}</span>${pi&&pi.n&&pi.total?`<span class="tag p">${pi.n}/${pi.total} · faltam ${pi.restantes}</span>`:''}${r.tipo==='reserva'&&r.banco?`<span class="tag" style="background:#0f2a1a;color:#86efac">→ ${esc(r.banco)}</span>`:r.forma?`<span class="tag">${esc(r.forma)}${r.banco?' · '+esc(r.banco):''}</span>`:''}
       ${r.frequencia&&r.frequencia!=='mensal'?` <span class="tag">${FREQ[r.frequencia][0]}</span>`:''}
-      ${pi&&pi.n&&pi.total?` <span class="tag p">${pi.n}/${pi.total} · faltam ${pi.restantes}</span>`:''}${fim!=null?` <span class="tag">até ${shortIdx(fim)}</span>`:''}${acabou?' <span class="tag w">encerrada</span>':''}${!r.ativo?' <span class="tag w">pausada</span>':''}</div>
-      ${r.observacao?`<div class="small warn">${esc(r.observacao)}</div>`:''}</div>
+      ${fim!=null&&!(pi&&pi.n&&pi.total)?`<span class="tag">até ${shortIdx(fim)}</span>`:''}${acabou?' <span class="tag w">encerrada</span>':''}${!r.ativo?' <span class="tag w">pausada</span>':''}</div>
+      ${r.observacao?`<div class="small warn ell">${esc(r.observacao)}</div>`:''}</div>
       <div class="v ${r.tipo==='receita'?'in':r.tipo==='reserva'?'res':'out'}">${brl(r.valor)}</div><button class="ed" data-a="editar-rec" data-id="${r.id}" aria-label="Editar ou excluir">✎</button></div>`; };
   return `<div class="top"><h1 class="sp">Contas</h1><button class="btn" data-a="nova-rec">+ Conta</button></div>
     <p class="small mut" style="margin-top:-6px">Tudo que se repete ou é parcelado. Aparece sozinho nos meses certos.</p>
     ${grupos.map(([t,f])=>{ const l=S.rec.filter(f); const tot=r2(l.filter(r=>ocorre(r,M)).reduce((s,r)=>s+r.valor*vezesNoMes(r,M),0));
-      return `<div class="card"><div class="row"><h2 class="sp">${t}</h2><span class="small mut">${shortIdx(M)}: ${brl(tot)}</span></div>${l.length?l.map(linha).join(''):'<div class="empty">Nada aqui ainda.</div>'}</div>`;}).join('')}`;
+      return `<div class="card"><div class="row sec"><h2 class="sp">${t}</h2><span class="small mut">${shortIdx(M)} · <b>${brl(tot)}</b></span></div>${l.length?l.map(linha).join(''):'<div class="empty">Nada aqui ainda.</div>'}</div>`;}).join('')}`;
 }
 
 function vLanc(){
@@ -475,7 +475,7 @@ function abrirFatura(cid, M=S.month){
     <p class="small mut" style="margin-top:-6px">Fecha ${fmtDia(fechFatura(c,M))} · vence ${fmtDia(vencFatura(c,M))} ${f.pago?'· <b class="in">paga</b>':''}</p>
     <div class="row"><span class="sp mut">Total das compras</span><b style="font-size:20px">${brl(f.soma)}</b></div>
     ${f.its.length ? f.its.map(i=>`<div class="item" data-ed="${i.k}:${i.id}"><div class="sp"><div class="t">${esc(i.desc)}</div>
-      <div class="small mut">${i.k==='lan'?fmtDia(i.data):''}${i.parc&&i.parc.n&&i.parc.total?` <span class="tag p">${i.parc.n}/${i.parc.total} · faltam ${i.parc.restantes}</span>`:''}${i.k==='rec'&&i.r.natureza==='fixo'?' <span class="tag">recorrente</span>':''}</div></div>
+      <div class="meta"><span>${i.k==='lan'?fmtDia(i.data):''}</span>${i.parc&&i.parc.n&&i.parc.total?`<span class="tag p">${i.parc.n}/${i.parc.total} · faltam ${i.parc.restantes}</span>`:''}${i.k==='rec'&&i.r.natureza==='fixo'?'<span class="tag">recorrente</span>':''}</div></div>
       <div class="v ${i.tipo==='receita'?'in':'out'}">${i.tipo==='receita'?'+':''}${brl(i.valor)}</div><button class="ed" aria-label="Editar">✎</button></div>`).join('')
       : '<div class="empty">Nenhuma compra nesta fatura.</div>'}
     <label>Valor pago / a pagar (R$)</label><input class="inp" id="fV" inputmode="decimal" value="${String(f.pago?f.valor:f.soma).replace('.',',')}">
