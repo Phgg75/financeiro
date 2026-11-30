@@ -222,17 +222,19 @@ const corBanco = b => BANCOS[b] || '#94a3b8';
 function totalGuardado(){ return Math.round(S.res.reduce((s,r)=>s+saldoRes(r.id),0)*100)/100; }
 function porBanco(){ const m={}; S.res.forEach(r=>{ m[r.banco]=(m[r.banco]||0)+saldoRes(r.id); }); return Object.entries(m).sort((a,b)=>b[1]-a[1]); }
 function totais(M){
-  const it = itensMes(M); const t = {entradas:0,saidas:0,reserva:0,recebido:0,pago:0,fixas:0,parcelas:0,variaveis:0,extras:0};
+  const it = itensMes(M); const t = {entradas:0,saidas:0,reserva:0,guardadoFeito:0,recebido:0,pago:0,fixas:0,parcelas:0,variaveis:0,extras:0};
   const classe = i => { const v=i.tipo==='receita'?-i.valor:i.valor; if (i.k==='lan') t.variaveis+=v; else if (i.r.natureza==='parcelado') t.parcelas+=v; else t.fixas+=v; };
   it.forEach(i=>{
     if (i.k==='fat'){ t.saidas+=i.valor; if(i.pago) t.pago+=i.valor; i.its.forEach(classe); return; }
-    if (i.k==='mov'){ t.reserva += i.tipo==='reserva'?i.valor:-i.valor; return; }
-    if (i.tipo==='reserva'){ t.reserva+=i.valor; return; }
+    if (i.k==='mov'){ const v=i.tipo==='reserva'?i.valor:-i.valor; t.reserva+=v; t.guardadoFeito+=v; return; }
+    if (i.tipo==='reserva'){ t.reserva+=i.valor; if(i.pago) t.guardadoFeito+=i.valor; return; }
     if (i.tipo==='receita'){ t.entradas+=i.valor; if(i.pago) t.recebido+=i.valor; if(i.k==='lan') t.extras+=i.valor; }
     else { t.saidas+=i.valor; if(i.pago) t.pago+=i.valor; classe(i); }
   });
-  t.reserva += S.apo.filter(x=>idxOf(x.data)===M).reduce((s,x)=>s+x.valor,0);
+  const ap=S.apo.filter(x=>idxOf(x.data)===M).reduce((s,x)=>s+x.valor,0); t.reserva+=ap; t.guardadoFeito+=ap;
   t.sobra = t.entradas - t.saidas - t.reserva; t.guardado=t.reserva; t.livre=t.sobra; t.aPagar = t.saidas - t.pago;
+  t.aGuardar = t.reserva - t.guardadoFeito;
+  t.disponivel = t.entradas - t.pago - t.guardadoFeito;   // começa com tudo que entra e desconta o que já foi pago/guardado
   Object.keys(t).forEach(k=>t[k]=r2(t[k]));
   return t;
 }
@@ -292,17 +294,18 @@ function linhaItem(i, comCheck=true){
     const quando=`vence ${fmtDia(i.data)}`, estado=i.pago?'paga':'a pagar';
     return `<div class="item ${i.pago?'done':''}" data-a="abrir" data-k="fat" data-id="${i.id}">
       <button class="chk ${i.pago?'on':''}" data-a="toggle" data-k="fat" data-id="${i.id}" aria-label="Marcar fatura como paga">${i.pago?'✓':''}</button>
-      <div class="sp"><div class="t"><span class="dot" style="background:${esc(i.c.cor)}"></span>${esc(i.desc)}</div><div class="meta"><span>${quando} · ${estado}</span><span class="tag">💳 ${i.its.length} ${i.its.length>1?'itens':'item'}</span></div></div>
+      <div class="sp"><div class="t"><span class="dot" style="background:${esc(i.c.cor)}"></span>${esc(i.desc)}</div><div class="meta"><span>${fmtDia(i.data)} · ${estado}</span><span class="tag">${i.its.length} ${i.its.length>1?'compras':'compra'}</span></div></div>
       <div class="v out">− ${brl(i.valor)}</div>
       <button class="ed" data-a="abrir" data-k="fat" data-id="${i.id}" aria-label="Ver fatura">›</button></div>`;
   }
-  if (i.parc){ if(i.parc.n && i.parc.total) tags.push(`<span class="tag p">${i.parc.n}/${i.parc.total}${i.parc.restantes?` · faltam ${i.parc.restantes}`:' · última'}</span>`);
-               else if(i.parc.restantes!=null) tags.push(`<span class="tag p">${i.parc.restantes===0?'última parcela':(i.parc.restantes+1)+' restantes · até '+shortIdx(i.parc.fim)}</span>`); }
+  if (i.parc){ if(i.parc.n && i.parc.total) tags.push(`<span class="tag p">${i.parc.n}/${i.parc.total}</span>`);
+               else if(i.parc.restantes!=null) tags.push(`<span class="tag p">${i.parc.restantes===0?'última':'até '+shortIdx(i.parc.fim)}</span>`); }
   if (i.k==='rec' && i.r.frequencia && i.r.frequencia!=='mensal') tags.push(`<span class="tag">${FREQ[i.r.frequencia][0]}</span>`);
   const fo = i.k==='lan' ? i.l.forma : i.k==='rec' ? i.r.forma : null;
   if (i.tipo==='reserva'||i.tipo==='retirada') { if(i.banco) tags.push(`<span class="tag" style="background:#0f2a1a;color:#86efac">${i.tipo==='reserva'?'→':'←'} ${esc(i.banco)}</span>`); }
-  else if (fo && fo!=='Crédito') tags.push(`<span class="tag">${(FORMAS.find(f=>f[0]===fo)||['',''])[1]} ${esc(fo)}${i.banco?' · '+esc(i.banco):''}</span>`);
+  else if (fo && fo!=='Crédito') tags.push(`<span class="tag">${(FORMAS.find(f=>f[0]===fo)||['',''])[1]} ${esc(fo)}</span>`);
   if (i.cart) { const c=cartao(i.cart); tags.push(`<span class="tag">💳 ${esc(c.nome)}</span>`); comCheck=false; }
+  if (tags.length>1) tags.length=1;
   if (i.k==='mov') comCheck=false;
   const quando = i.data ? fmtDia(i.data) : 'sem dia';
   const estado = i.cart ? 'na fatura' : i.k==='mov' ? (i.tipo==='reserva'?'guardado':'retirado') : i.tipo==='reserva' ? (i.pago?'guardado':'a guardar') : i.tipo==='receita' ? (i.pago?'recebido':'a receber') : (i.pago?'pago':'a pagar');
@@ -334,22 +337,23 @@ function vHome(){
   return seletorMes() + `
   <div class="grid two">
     <div class="card hero">
-      <div class="mut small">Sobra livre no mês</div>
-      <div class="big ${t.sobra>=0?'in':'out'}">${brl(t.sobra)}</div>
+      <div class="mut small">Disponível no mês</div>
+      <div class="big ${t.disponivel>=0?'in':'out'}">${brl(t.disponivel)}</div>
+      <div class="small mut" style="margin:-6px 0 12px">Depois de pagar e guardar tudo: <b class="${t.sobra>=0?'in':'out'}">${brl(t.sobra)}</b></div>
       <div class="kpis">
         <div class="kpi"><span class="small mut">Entradas</span><b class="in">${brl(t.entradas)}</b></div>
-        <div class="kpi"><span class="small mut">Saídas</span><b class="out">${brl(t.saidas)}</b></div>
-        <div class="kpi"><span class="small mut">Reserva</span><b class="res">${brl(t.reserva)}</b></div>
+        <div class="kpi"><span class="small mut">Já pago</span><b class="out">${brl(t.pago)}</b></div>
+        <div class="kpi"><span class="small mut">Guardado</span><b class="res">${brl(t.guardadoFeito)}</b></div>
         <div class="kpi"><span class="small mut">Falta pagar</span><b class="warn">${brl(t.aPagar)}</b></div>
       </div>
-      <div class="bar" style="display:flex">${t.entradas>0?`<i style="width:${Math.min(100,t.saidas/t.entradas*100)}%;background:#ef4444"></i><i style="width:${Math.max(0,Math.min(100-Math.min(100,t.saidas/t.entradas*100),t.reserva/t.entradas*100))}%;background:#15803d"></i>`:''}</div>
-      <div class="small mut" style="margin-top:6px">${uso}% da entrada vai para saídas${t.reserva?` · ${t.entradas>0?Math.round(t.reserva/t.entradas*100):0}% para reserva`:''}</div>
+      ${t.entradas>0?`<div class="bar" style="display:flex"><i style="width:${Math.min(100,t.pago/t.entradas*100)}%;background:#ef4444"></i><i style="width:${Math.max(0,Math.min(100-Math.min(100,t.pago/t.entradas*100),t.guardadoFeito/t.entradas*100))}%;background:#15803d"></i></div>
+      <div class="small mut" style="margin-top:6px">${Math.round(Math.max(0,t.disponivel)/t.entradas*100)}% ainda disponível${t.aGuardar>0?` · falta guardar ${brl(t.aGuardar)}`:''}</div>`:''}
     </div>
     <div class="card">
-      <h2>Resumo do mês</h2>
+      <h2>Como está o mês</h2>
       <div class="chartbox"><canvas id="cDonut"></canvas></div>
-      <div class="small mut" style="text-align:center;margin-top:8px">Para onde vai a entrada de <b class="in">${brl(t.entradas)}</b></div>
-      <div class="legend" style="justify-content:center"><span><i style="background:#ef4444"></i>Saída ${brl(t.saidas)}${t.entradas>0?` (${Math.round(t.saidas/t.entradas*100)}%)`:''}</span><span><i style="background:#15803d"></i>Reserva ${brl(t.reserva)}${t.entradas>0?` (${Math.round(t.reserva/t.entradas*100)}%)`:''}</span><span><i style="background:#22c55e"></i>Sobra livre ${brl(Math.max(0,t.sobra))}${t.entradas>0?` (${Math.round(Math.max(0,t.sobra)/t.entradas*100)}%)`:''}</span></div>
+      <div class="small mut" style="text-align:center;margin-top:8px">Das entradas de <b class="in">${brl(t.entradas)}</b></div>
+      <div class="legend" style="justify-content:center"><span><i style="background:#ef4444"></i>Pago ${brl(t.pago)}</span><span><i style="background:#15803d"></i>Guardado ${brl(t.guardadoFeito)}</span><span><i style="background:#22c55e"></i>Disponível ${brl(Math.max(0,t.disponivel))}</span></div>
     </div>
   </div>
   <div class="grid two">
@@ -363,8 +367,8 @@ function vHome(){
         const pct = pi.n && pi.total ? Math.round(pi.n/pi.total*100) : null;
         const restVal = pi.restantes!=null ? (pi.restantes+1)*r.valor : null;
         return `<div class="item" data-a="editar-rec" data-id="${r.id}"><div class="sp">
-          <div class="row"><span class="t sp">${esc(rotulo(r.tipo,r.descricao))}${r.cartao_id&&cartao(r.cartao_id)?` <span class="tag">💳 ${esc(cartao(r.cartao_id).nome)}</span>`:''}</span><span class="sp"></span><span class="small">${brl(r.valor)}/mês</span></div>
-          <div class="meta"><span>${pi.n&&pi.total?`${pi.n} de ${pi.total} · `:''}${pi.fim!=null?`até ${shortIdx(pi.fim)}`:'sem fim definido'}${restVal!=null?` · resta ${brl(restVal)}`:''}</span></div>
+          <div class="row"><span class="t sp">${esc(rotulo(r.tipo,r.descricao))}${r.cartao_id&&cartao(r.cartao_id)?` <span class="tag">💳 ${esc(cartao(r.cartao_id).nome)}</span>`:''}</span><span class="sp"></span><span class="small" style="flex:none;font-weight:600">${brl(r.valor)}</span></div>
+          <div class="meta"><span>${pi.n&&pi.total?`${pi.n}/${pi.total} · faltam ${pi.restantes} · `:''}${pi.fim!=null?`até ${shortIdx(pi.fim)}`:'sem fim definido'}${restVal!=null?` · resta ${brl(restVal)}`:''}</span></div>
           ${pct!=null?`<div class="pbar"><i style="width:${pct}%"></i></div>`:''}</div></div>`;}).join('')
         : '<div class="empty">Nenhum parcelamento.</div>'}
     </div>
@@ -389,10 +393,9 @@ function desenharGraficos(){
   const M=S.month, t0=totais(M);
   const d = $('#cDonut');
   if (d){
-    const livre=Math.max(0,t0.entradas-t0.saidas-t0.reserva);
-    const fatias=[['Saída',t0.saidas,'#ef4444'],['Reserva',Math.max(0,t0.reserva),'#15803d'],['Sobra livre',livre,'#22c55e']].filter(f=>f[1]>0);
+    const fatias=[['Já pago',t0.pago,'#ef4444'],['Guardado',Math.max(0,t0.guardadoFeito),'#15803d'],['Disponível',Math.max(0,t0.disponivel),'#22c55e']].filter(f=>f[1]>0);
     if (!fatias.length){ d.parentElement.innerHTML='<div class="empty">Nada lançado neste mês.</div>'; }
-    else S.charts.d = new Chart(d,{type:'pie',data:{labels:fatias.map(f=>f[0]),datasets:[{data:fatias.map(f=>f[1]),backgroundColor:fatias.map(f=>f[2]),borderColor:'#15151c',borderWidth:2}]},
+    else S.charts.d = new Chart(d,{type:'pie',data:{labels:fatias.map(f=>f[0]),datasets:[{data:fatias.map(f=>f[1]),backgroundColor:fatias.map(f=>f[2]),borderColor:'#15151c',borderWidth:fatias.length>1?2:0}]},
       options:{maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>{ const tot=fatias.reduce((s,f)=>s+f[1],0); return `${c.label}: ${brl(c.raw)} (${Math.round(c.raw/tot*100)}%)`; }}}}}});
   }
   const p = $('#cProj');
@@ -605,7 +608,7 @@ function vGuardado(){
           <button class="btn sec" style="flex:1;padding:8px" data-a="mov-res" data-t="ajuste" data-id="${r.id}">Ajustar</button></div></div>`).join('')}
     </div>`).join('')
   : '<div class="card empty">Cadastre onde está o seu dinheiro: conta do Banco do Brasil, caixinha do Nubank, saldo no Mercado Pago… Use "+ Reserva".</div>'}
-  <p class="small mut" style="text-align:center">"Guardar" e "Retirar" contam no mês (reduzem ou aumentam o que fica livre). "Ajustar" só corrige o saldo, sem contar como gasto.</p>`;
+  <p class="small mut" style="text-align:center">"Guardar" desconta do disponível do mês e "Retirar" devolve. "Ajustar" só corrige o saldo do banco.</p>`;
 }
 
 function formReserva(r={}){
